@@ -15,7 +15,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] `internal/config`: read env vars and check them, with unit tests (secrets redacted from logs)
 - [x] `internal/obs`: slog JSON logger, `/healthz`, `/readyz` (DB ping), `/metrics` (+ `tordex_build_info`)
 - [~] Check build/up/test on Docker **and** Podman. Podman is fully checked; Docker isn't installed on the dev host and still needs checking (CI in Phase 7 can cover it).
-- [~] Short `README.md` with quick start is done. `git init` and first commit are waiting for the user to OK the commit.
+- [x] Short `README.md` with quick start; `git init` + first commit on `main` (472394d)
 
 ## Phase 1: Storage and core domain
 - [ ] `internal/store`: pgx pool, embedded goose migrations (schema from TDD §5)
@@ -84,7 +84,7 @@ Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / N
   - `/healthz` 200, `/readyz` 200, and 503 when postgres is stopped. `/metrics` works.
   - SIGTERM gives a graceful shutdown with exit 0.
   - Version refs in TDD and AGENTS updated (Go 1.27, PG 17, distroless debian13).
-- **In progress:** git init + first commit (waiting for user OK); Docker check (Docker not installed).
+- **In progress:** Docker check (Docker not installed). Initial commit 472394d is on `main`.
 - **Next:** Phase 1, `internal/store` with pgx + embedded goose migrations (TDD §5), then the Postgres job queue. Have `serve` run migrations at startup and make `/readyz` also check that migrations are applied.
 - **Blockers:** none.
 - **Notes:** `podman-compose run` prints a harmless "input device is not a TTY" warning. The dev image is alpine without gcc, so there's no `go test -race`. If race tests are needed, switch the dev service to `golang:1.27` (Debian) with CGO.
