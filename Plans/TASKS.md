@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 1 is done except the real-name corpus, which waits for Phase 3 data. Next: Phase 2 (Stremio addon).
+**Current phase:** 2 (Stremio addon). Next: the stream endpoint + `internal/rank` + stream format.
 
 ---
 
@@ -27,15 +27,15 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] `tordex reparse` command (rerun the parser and matcher when their versions change); flags `-all`, `-batch`, `-concurrency`
 
 ## Phase 2: Stremio addon (serving)
-- [ ] `/manifest.json`, `/{cfg}/manifest.json`, CORS
-- [ ] Config encode/decode (base64url JSON), plus a minimal config page that produces the install URL
+- [x] `/manifest.json`, `/{cfg}/manifest.json`, CORS (incl. OPTIONS preflight)
+- [x] Config encode/decode (base64url JSON, short keys, strict decoding), plus a minimal config page that produces the install URL (`/configure`, `/{cfg}/configure` prefilled; built client-side, no external assets, strict CSP)
 - [ ] `/{cfg}/stream/{movie|series}/{id}.json` reading from the DB only, with an in-process cache
 - [ ] `internal/rank`: sorting, filtering, duplicate removal, stream titles (resolution, size, seeders, source)
 - [ ] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`
 - [ ] Stream object format per TDD §3.3 (Torrentio-style `name`/`description`, `behaviorHints.filename`, `videoSize`, `bingeGroup`, tracker `sources`) + golden-file tests
-- [ ] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true`
+- [x] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true` (`configurationRequired` when a password is set)
 - [ ] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams)
-- [ ] Redact the config part of URLs from access logs
+- [x] Redact the config part of URLs from access logs (`addon.Middleware`, `RedactPath`)
 - [ ] Benchmark: p95 < 50 ms with 100k fixture torrents
 
 ## Phase 3: Ingest v1 (Torznab + DMM)
@@ -78,6 +78,11 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 2 manifest, config, config page
+- **Done:** `internal/addon`. `Config` (short JSON keys: d, k, r, cam, s, n, l, p) with `Encode`/`DecodeConfig` (base64url, at most 2 KB, unknown fields rejected, validated) and defaults (debrid none, sort quality, 50 streams). Routes `/manifest.json`, `/{cfg}/manifest.json`, `/configure`, `/{cfg}/configure`, and `/` redirecting to `/configure`. `TORDEX_ADDON_PASSWORD` is checked in constant time on every `{cfg}` route; the bare manifest is still served with `configurationRequired: true`. `Middleware` handles CORS and the access log with `/{cfg}/…` redacted. The manifest version comes from the build version (`dev` → `0.0.0`). Wired into `serve` when the `api` role is enabled. Checked live in the container: the access log has no config, and a URL built by the page's JS (non-ASCII key) decodes in Go.
+- **Next:** `/{cfg}/stream/{type}/{id}.json`: store query joining matches + torrents + files + parsed, `internal/rank`, the stream object format + golden tests, the in-process cache, then enqueueing a search job on a miss (wiring `internal/jobs` into `serve`).
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 1 `tordex reparse`
 - **Done:** migration 00003 adds `parsed.matcher_version`, so torrents that matched nothing are also retried after a matcher bump. `MatchTorrent` records it via `store.MarkMatched`. `store.StaleTorrents` pages by infohash and returns each torrent's best current match as its hint. `match.Service.Reparse` runs a worker pool per batch, skips and logs failures (they stay outdated, so the next run retries them) and stops cleanly on cancel. The CLI `tordex reparse [-all] [-batch N] [-concurrency N]` needs only `TORDEX_DATABASE_URL` (and the optional TMDB key), migrates first, and exits 0 when done, 1 on failures, 130 when interrupted. Checked in the real container: a test torrent matched tt0903747 S5E14 at 0.95; a second run did nothing.

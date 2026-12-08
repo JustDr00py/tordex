@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
 	"github.com/tordex/tordex/internal/obs"
 	"github.com/tordex/tordex/internal/store"
@@ -49,10 +50,13 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 
 	mux := http.NewServeMux()
 	obs.Register(mux, obs.NewRegistry(version), db, version, log)
+	if cfg.Has(config.RoleAPI) {
+		(&addon.Server{PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log}).Register(mux)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
+		Handler:           addon.Middleware(mux, log),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
