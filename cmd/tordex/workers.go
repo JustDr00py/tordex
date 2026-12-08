@@ -18,6 +18,7 @@ import (
 	"github.com/tordex/tordex/internal/meta"
 	"github.com/tordex/tordex/internal/metafetch"
 	"github.com/tordex/tordex/internal/store"
+	"github.com/tordex/tordex/internal/trackerscrape"
 )
 
 // Job kinds run by the ingest role (the addon's are in package addon).
@@ -25,6 +26,7 @@ const (
 	JobDMMImport    = "dmm-import"
 	JobMatchPending = "match-pending"
 	JobFetchFiles   = "fetch-files"
+	JobScrapeSeeds  = "scrape-seeds"
 )
 
 // fetchFiles fetches file lists for up to batch season packs (concurrency
@@ -80,7 +82,7 @@ feed:
 
 // jobHandlers returns the background job handlers this process runs. tz is
 // nil when no Torznab source is configured, dmmImp when DMM is disabled.
-func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *match.Service, tz *torznab.Client, dmmImp *dmm.Importer, mf *metafetch.Fetcher, log *slog.Logger) map[string]jobs.Handler {
+func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *match.Service, tz *torznab.Client, dmmImp *dmm.Importer, mf *metafetch.Fetcher, seeds *trackerscrape.Refresher, log *slog.Logger) map[string]jobs.Handler {
 	h := map[string]jobs.Handler{
 		// Parse and match torrents stored without matching (DMM, later DHT),
 		// and any parsed by an older version.
@@ -104,6 +106,14 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 			}
 			return err
 		},
+	}
+	if seeds != nil {
+		// Refresh seeder counts from trackers.
+		h[JobScrapeSeeds] = func(ctx context.Context, _ jobs.Job) error {
+			st, err := seeds.Run(ctx)
+			log.Info("seed refresh done", "due", st.Due, "updated", st.Updated)
+			return err
+		}
 	}
 	if mf != nil {
 		// Fetch file lists (BEP 9) for season packs, so their episodes match.

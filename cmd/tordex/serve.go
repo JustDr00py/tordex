@@ -23,6 +23,7 @@ import (
 	"github.com/tordex/tordex/internal/metafetch"
 	"github.com/tordex/tordex/internal/obs"
 	"github.com/tordex/tordex/internal/store"
+	"github.com/tordex/tordex/internal/trackerscrape"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -75,13 +76,39 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 			defer mf.Close()
 		}
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, mf, log), Log: log}
+	var seeds *trackerscrape.Refresher
+	if cfg.Has(config.RoleSeeds) {
+		trackers := trackerscrape.Trackers(cfg.Trackers)
+		defer func() {
+			for _, t := range trackers {
+				t.Close()
+			}
+		}()
+		seeds = &trackerscrape.Refresher{Store: db, Trackers: trackers, Log: log,
+			HotAge: trackerscrape.DefaultHotAge, ColdAge: trackerscrape.DefaultColdAge, MaxRun: trackerscrape.DefaultMaxRun}
+	}
+	handlers := jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, mf, seeds, log)
+	if !cfg.Has(config.RoleIngest) {
+		// Run only this process's own roles' jobs; ingest jobs wait for an
+		// ingest process.
+		for kind := range handlers {
+			if kind != JobScrapeSeeds {
+				delete(handlers, kind)
+			}
+		}
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	var workers sync.WaitGroup
-	if cfg.Has(config.RoleIngest) {
+	if len(handlers) > 0 && (cfg.Has(config.RoleIngest) || cfg.Has(config.RoleSeeds)) {
 		workers.Go(func() {
 			if err := runner.Run(ctx); err != nil {
 				log.Error("job runner stopped", "err", err)
 			}
+		})
+	}
+	if seeds != nil {
+		workers.Go(func() {
+			every(ctx, queue, runner.Wake, 30*time.Minute, jobs.NewJob{Kind: JobScrapeSeeds, DedupeKey: "all"}, log)
 		})
 	}
 	if cfg.Has(config.RoleIngest) {

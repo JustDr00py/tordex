@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 3 is complete (the parser corpus of 500+ real names from Phase 1 can now be built from DMM data). Next: Phase 4 (tracker scrape for seeders).
+**Current phase:** 4 is complete. **Open issue:** matching DMM volume is too slow (~95 torrents/min against 568k+ torrents), which needs a decision before Phase 5 adds DHT volume. See the 2026-12-08 Phase 4 log entry.
 
 ---
 
@@ -46,8 +46,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase. `internal/metafetch` is metadata only; the `fetch-files` job runs every 15 min over season packs (requested seasons first), retrying failures with backoff (6 h × 2ⁿ, 5 tries)
 
 ## Phase 4: Seed refresh
-- [ ] `internal/trackerscrape`: BEP 15 connect/scrape packets, batches of 70, unit tests on packet encoding
-- [ ] Scheduler that refreshes seeds for recently requested torrents first
+- [x] `internal/trackerscrape`: BEP 15 connect/scrape packets, batches of 70, unit tests on packet encoding; fake UDP tracker tests (lost packet, stray packet, partial answers, error action); max seeders across trackers
+- [x] Scheduler that refreshes seeds for recently requested torrents first: `scrape-seeds` every 30 min, up to 20k torrents. Torrents of titles requested in 7 days refresh after 6 h, other matched torrents after 7 days, never-scraped first. Tracker health goes to `source_state`
 
 ## Phase 5: DHT crawler
 - [ ] `internal/ingest/dht`: anacrolix/dht nodes, BEP 51 sampler that respects `interval`
@@ -78,6 +78,16 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 4 tracker scrape
+- **Done:**
+  - `internal/trackerscrape`: a BEP 15 codec and a per-tracker client. It reuses the connection id for 50 s, retries lost packets, skips stray packets with the wrong transaction id, and continues when a tracker answers for fewer hashes than asked. Tracker error replies are surfaced. `ScrapeAll` queries every tracker in parallel and keeps the highest counts; a hash nobody answered for isn't updated.
+  - `Refresher` runs as the `scrape-seeds` job, every 30 min in the `seeds` role. Each run covers up to 20k torrents: those of titles requested in the last 7 days once their counts are 6 h old, then other matched torrents after 7 days, never-scraped first. Counts are written in batches, and per-tracker health goes to `source_state`. Migration 00009 adds an index on `seeds_at`.
+  - Role fix: the job runner now also starts for `seeds`, and a process without `ingest` runs only the seed job.
+  - Removed `tracker.openbittorrent.com` from the default trackers: it's dead (timed out live) and would add a timeout to every batch.
+- **Live check:** Sintel scraped from the 5 live default trackers gave 307 seeders and 103 leechers. In the dev stack the first refresh had nothing due, because almost nothing is matched yet.
+- **Open issue (needs a decision):** the match backlog runs at about **95 torrents/min**, while DMM has already stored 568k torrents (820 of about 16k lists). Each unhinted torrent needs a Cinemeta search plus up to 3 metadata fetches, all under the 10 req/s cap, and DMM titles are too diverse for the cache to help much early on. At this rate the backlog would take months. Options are in the session summary.
+- **Blockers:** the matching throughput decision.
 
 ### 2026-12-08: Phase 3 BEP 9 file lists
 - **Done:**
