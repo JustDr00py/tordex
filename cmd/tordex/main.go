@@ -27,6 +27,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return migrateCmd(getenv, stdout, stderr)
 	case "reparse":
 		return reparseCmd(args[1:], getenv, stdout, stderr)
+	case "import":
+		return importCmd(args[1:], getenv, stdout, stderr)
 	case "healthcheck":
 		return healthcheck(getenv, stderr)
 	case "version", "--version", "-v":
@@ -49,6 +51,7 @@ Commands:
   serve        run the addon API and background workers (default)
   migrate      apply database migrations
   reparse      re-run the parser and matcher on torrents from older versions
+  import dmm   import new DMM hashlists now (also runs every 6 h in serve)
                (flags: -all, -batch N, -concurrency N)
   healthcheck  exit 0 if the local server answers /healthz (for container healthchecks)
   version      print the version

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tordex/tordex/internal/store"
@@ -93,11 +94,20 @@ type Service struct {
 	TMDBURL     string // default https://api.themoviedb.org
 	TMDBKey     string // optional; enables aliases from TMDB
 	UserAgent   string // some upstreams reject Go's default User-Agent
+	// MinInterval spaces upstream requests (all hosts together), so bulk
+	// matching can't flood Cinemeta. 0 = no limit.
+	MinInterval time.Duration
+
+	limitMu  sync.Mutex
+	nextCall time.Time
 
 	now func() time.Time
 }
 
 // New returns a Service with default upstream URLs.
+// DefaultMinInterval caps upstream metadata requests at 10 per second.
+const DefaultMinInterval = 100 * time.Millisecond
+
 func New(s *store.Store, tmdbKey, version string, log *slog.Logger) *Service {
 	return &Service{
 		Store:       s,
@@ -109,6 +119,7 @@ func New(s *store.Store, tmdbKey, version string, log *slog.Logger) *Service {
 		TMDBURL:     "https://api.themoviedb.org",
 		TMDBKey:     tmdbKey,
 		UserAgent:   "tordex/" + version,
+		MinInterval: DefaultMinInterval,
 		now:         time.Now,
 	}
 }
@@ -285,7 +296,35 @@ type errHTTP struct{ status int }
 
 func (e errHTTP) Error() string { return fmt.Sprintf("http status %d", e.status) }
 
+// wait blocks until the next upstream request may start.
+func (s *Service) wait(ctx context.Context) error {
+	if s.MinInterval <= 0 {
+		return nil
+	}
+	s.limitMu.Lock()
+	now := time.Now()
+	at := s.nextCall
+	if at.Before(now) {
+		at = now
+	}
+	s.nextCall = at.Add(s.MinInterval)
+	s.limitMu.Unlock()
+	if d := at.Sub(now); d > 0 {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	return nil
+}
+
 func (s *Service) getJSON(ctx context.Context, url string, v any) error {
+	if err := s.wait(ctx); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

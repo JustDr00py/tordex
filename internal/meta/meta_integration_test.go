@@ -44,11 +44,13 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body := map[string]string{
 		"/meta/series/tt0903747.json": bbSeries,
 		// Like real Cinemeta: a series id on the movie endpoint gives a bogus movie.
-		"/meta/movie/tt0903747.json":    `{"meta":{"id":"tt0903747","type":"movie","name":"Mirror","year":"1975"}}`,
-		"/meta/series/tt5013056.json":   `{"meta":null}`,
-		"/meta/movie/tt5013056.json":    dunkirk,
-		"/meta/series/kitsu:1.json":     bebop,
-		"/3/tv/1396/alternative_titles": `{"results":[{"title":"Breaking Bad"},{"title":"Reazione a catena"}]}`,
+		"/meta/movie/tt0903747.json":                  `{"meta":{"id":"tt0903747","type":"movie","name":"Mirror","year":"1975"}}`,
+		"/meta/series/tt5013056.json":                 `{"meta":null}`,
+		"/meta/movie/tt5013056.json":                  dunkirk,
+		"/meta/series/kitsu:1.json":                   bebop,
+		"/3/tv/1396/alternative_titles":               `{"results":[{"title":"Breaking Bad"},{"title":"Reazione a catena"}]}`,
+		"/catalog/movie/top/search=dunkirk.json":      `{"metas":[{"id":"tt5013056","type":"movie","name":"Dunkirk","releaseInfo":"2017"},{"id":"kitsu:9","name":"x"}]}`,
+		"/catalog/movie/top/search=nothing here.json": `{"metas":[]}`,
 	}[r.URL.Path]
 	if body == "" {
 		http.NotFound(w, r)
@@ -167,5 +169,38 @@ func TestKitsu(t *testing.T) {
 	}
 	if _, err := s.Kitsu(ctx, 999); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown kitsu err = %v", err)
+	}
+}
+
+func TestSearchIsCached(t *testing.T) {
+	s, f, _ := newService(t)
+	ctx := context.Background()
+	for _, q := range []string{"Dunkirk", "  dunkirk ", "DUNKIRK"} {
+		hits, err := s.Search(ctx, q, KindMovie)
+		if err != nil || len(hits) != 1 || hits[0] != (Hit{IMDbID: "tt5013056", Kind: KindMovie, Name: "Dunkirk", Year: 2017}) {
+			t.Fatalf("Search(%q) = %+v, %v", q, hits, err)
+		}
+	}
+	// Empty answers are cached too; a different kind is a different search.
+	for range 2 {
+		if hits, err := s.Search(ctx, "nothing  here", KindMovie); err != nil || len(hits) != 0 {
+			t.Fatalf("empty search = %+v, %v", hits, err)
+		}
+	}
+	_, _ = s.Search(ctx, "dunkirk", KindSeries)
+	if n := f.hits.Load(); n != 3 {
+		t.Errorf("upstream calls = %d, want 3 (one per distinct kind+query)", n)
+	}
+}
+
+func TestUpstreamRateLimit(t *testing.T) {
+	s, _, _ := newService(t)
+	s.MinInterval = 50 * time.Millisecond
+	start := time.Now()
+	for range 4 {
+		_, _ = s.Get(context.Background(), "tt9999999", KindMovie) // not found: never cached
+	}
+	if el := time.Since(start); el < 150*time.Millisecond {
+		t.Errorf("4 calls took %s; limit not applied", el)
 	}
 }

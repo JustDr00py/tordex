@@ -15,6 +15,7 @@ import (
 
 	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
+	"github.com/tordex/tordex/internal/ingest/dmm"
 	"github.com/tordex/tordex/internal/ingest/torznab"
 	"github.com/tordex/tordex/internal/jobs"
 	"github.com/tordex/tordex/internal/match"
@@ -60,7 +61,11 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	if cfg.ProwlarrURL != "" {
 		tz = torznab.New(cfg.ProwlarrURL, cfg.ProwlarrAPIKey, db, log)
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, metaSvc, matcher, tz, log), Log: log}
+	var dmmImp *dmm.Importer
+	if cfg.DMMEnabled {
+		dmmImp = dmm.New(db, version, log)
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, log), Log: log}
 	var workers sync.WaitGroup
 	if cfg.Has(config.RoleIngest) {
 		workers.Go(func() {
@@ -68,6 +73,17 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 				log.Error("job runner stopped", "err", err)
 			}
 		})
+	}
+	if cfg.Has(config.RoleIngest) {
+		// Resume any matching backlog left by a restart, then keep it drained.
+		workers.Go(func() {
+			every(ctx, queue, runner.Wake, time.Hour, jobs.NewJob{Kind: JobMatchPending, DedupeKey: "all"}, log)
+		})
+		if dmmImp != nil {
+			workers.Go(func() {
+				every(ctx, queue, runner.Wake, 6*time.Hour, jobs.NewJob{Kind: JobDMMImport, DedupeKey: "all"}, log)
+			})
+		}
 	}
 	var requests *addon.RequestCounter
 	if tz != nil {

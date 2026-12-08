@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 3 (ingest). Torznab search and popular-title refresh are done; next: the DMM hashlist importer.
+**Current phase:** 3 (ingest). Torznab, popular refresh and DMM import are done; next: BEP 9 file lists for torrents without one.
 
 ---
 
@@ -42,7 +42,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] `internal/ingest/torznab`: Prowlarr search by imdbid + season (one search per season also finds packs and episodes), parse results, upsert, match with the IMDb id as hint
 - [x] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
 - [x] Background job that refreshes popular titles: requests are counted per title (cache hits included) in memory and flushed every minute to `title_requests`. Every hour the 200 titles most requested in 7 days get a re-search if theirs is older than 12 h, staggered across the hour
-- [ ] `internal/ingest/dmm`: hashlist importer (scheduled + `tordex import dmm`), cursor in `source_state`
+- [x] `internal/ingest/dmm`: hashlist importer (every 6 h + `tordex import dmm`), progress per page in `dmm_lists`, health in `source_state`; matching via the `match-pending` backlog job, with a Cinemeta search cache
 - [ ] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase
 
 ## Phase 4: Seed refresh
@@ -78,6 +78,19 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 3 DMM hashlist import
+- **Format, checked against real data and DMM's source** (`src/utils/hashlistSource.ts`, `src/pages/hashlist.tsx`, test fixtures). Pages are `<uuid>.html`, and the iframe fragment holds either lz-string text or `id=<uuid>`, in which case the data is in `lists/<uuid>.txt`. A list decodes to `{title, torrents:[{filename,hash,bytes}]}` or, in older lists, a bare array. There are no IMDb ids, which corrects an assumption in the TDD.
+- **Done:**
+  - Go port of lz-string `decompressFromEncodedURIComponent`. It's tested on two real lists, one in each form, and on every truncated prefix, where it must return an error, not panic.
+  - `dmm.Importer`: one GitHub tree call, then raw downloads spaced 500 ms apart. It skips pages whose blob sha is already in `dmm_lists`. Torrents are upserted in batches of 5,000, adding source `dmm`. Undecodable pages are recorded as -1 and skipped until they change. Network errors stop the run without marking the page.
+  - The `dmm-import` job runs every 6 h, and `tordex import dmm [-max N]` runs it by hand.
+  - The `match-pending` job (hourly, and after any import that adds torrents) runs the reparse loop over unparsed torrents.
+  - `meta.Search` results are cached for 7 days in `title_searches`. Metadata calls are spaced to at most 10/s.
+- **Live check:** `import dmm -max 3` against real GitHub into a throwaway database read 3 lists, with 10,463 entries and 9,810 unique torrents; 16,136 lists remain.
+- **Expect:** the first full import downloads about 1.6 GB over roughly 2–3 h, giving millions of torrents. Matching them is limited by the Cinemeta rate, one search per distinct title, so DMM streams show up over hours to a day. Not measured yet.
+- **Next:** BEP 9 file lists (shared with the DHT phase).
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 3 popular-title refresh
 - **Done:**

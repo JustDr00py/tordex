@@ -97,7 +97,7 @@ Tordex implements the standard Stremio addon protocol, so two ways of using it a
 | `internal/meta` | Cinemeta (no key needed) + optional TMDB + Kitsu/anime ID mapping; title, aliases, year, episode list; cached in the DB for 7 days |
 | `internal/match` | Torrent + file list → (imdb, season, episode, confidence); fuzzy title matching against aliases |
 | `internal/ingest/torznab` | Search Prowlarr/Jackett with `t=movie&imdbid=` / `t=tvsearch&imdbid=&season=&ep=`; circuit breaker per indexer |
-| `internal/ingest/dmm` | Pull DMM hashlist pages (from the git repo / mirror), decode, upsert torrents + IMDb hints |
+| `internal/ingest/dmm` | List the hashlists repo (one GitHub API call), download new or changed pages, lz-string decode, batch upsert torrents (matched later by the backlog job) |
 | `internal/ingest/dht` | anacrolix/dht: BEP 51 `sample_infohashes` sampling, BEP 9 metadata fetch via anacrolix/torrent; junk filter |
 | `internal/trackerscrape` | BEP 15 UDP scrape of open trackers, ≤ 70 hashes per request, refreshes seeders/leechers |
 | `internal/debrid` | Shared interface `CheckCached(hashes) / Resolve(hash, idx)`; RD, TorBox, AllDebrid implementations |
@@ -158,7 +158,7 @@ Default sort: cached-on-debrid first (if a debrid service is configured), then r
 
 **Torznab.** Prowlarr runs as an optional compose service. Tordex only knows the Prowlarr URL and API key, not individual sites. Searches are triggered (a) on a cache miss or when a title's results are stale, and (b) by a background job that refreshes popular titles (the most requested in the last 7 days). Each indexer gets a timeout (8 s), a circuit breaker (open after 5 failures, half-open after 10 min) and a rate limit.
 
-**DMM hashlists.** Periodic import (every 6 h) of public hashlists. Each entry has an infohash, filename, size and often an IMDb ID, which is used as a strong matching hint (confidence boost). The cursor is kept in `source_state`.
+**DMM hashlists.** Periodic import (every 6 h, and `tordex import dmm`) of the public hashlists repo (github.com/debridmediamanager/hashlists): about 16k pages named `<uuid>.html`. Each page's iframe URL fragment holds the list as lz-string (`compressToEncodedURIComponent`) text, or `id=<uuid>` when the list is stored as `lists/<uuid>.txt`. A decoded list is `{"title", "torrents": [{"filename", "hash", "bytes"}]}`; older lists are just the array. **Entries carry no IMDb id** (the title is whatever the sharer typed), so DMM torrents are stored first and matched by name later by the match backlog job, like DHT torrents. Progress is kept per page (name + git blob sha) in `dmm_lists`, not as a cursor, because page names are random UUIDs. Health is recorded in `source_state`.
 
 **DHT crawler.**
 - Join the mainline DHT with K random node IDs (default 8). Every listening port is **UDP**, so the container must publish it (`TORDEX_DHT_PORT`, default 6881/udp).
@@ -247,3 +247,5 @@ Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, pe
 | 2026-12-08 | Torznab: query each Prowlarr indexer separately (not the aggregate endpoint), one search per movie or series season | Per-indexer timeout/breaker/rate limit isolates broken sites; a season search also returns packs, so episodes don't need their own searches |
 | 2026-12-08 | `searches` table drives re-search: 24 h TTL, 6 h when the last search matched nothing | Keeps upstream load bounded while letting new releases and empty titles recover |
 | 2026-12-08 | Popularity = request counts per title per day, counted in memory and flushed each minute; refresh keeps the top 200 under 12 h old, staggered via `run_at`; a duplicate enqueue pulls an unstarted job forward | No DB write on the hot path; no job priorities needed, since user searches run now and refreshes later |
+| 2026-12-08 | DMM: no IMDb hints (checked against DMM source: entries are filename/hash/bytes only). Bulk sources only store torrents; an hourly `match-pending` job runs the reparse loop over unparsed torrents | Imports stay fast and resumable; one matching backlog serves DMM now and DHT later |
+| 2026-12-08 | Cinemeta title searches cached in Postgres for 7 days (`title_searches`, empty results included); all metadata calls spaced to ≤ 10/s | Unhinted matching at bulk volume would otherwise search once per torrent and flood a free public service |
