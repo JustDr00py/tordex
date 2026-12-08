@@ -1,0 +1,144 @@
+// Release-name corpus for internal/parse. One JSON object per line:
+// {"name": "...", "want": {field: value}}. Only listed fields are checked.
+// Field names match parse.Result's JSON tags. Lines starting with // are comments.
+//
+// --- movies: scene / P2P dot style ---
+{"name":"Oppenheimer.2023.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-FGT","want":{"title":"Oppenheimer","year":2023,"resolution":"1080p","quality":"REMUX","codec":"AVC","audio":["DTS-HD MA"],"channels":"5.1","group":"FGT","seasons":[],"episodes":[]}}
+{"name":"Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX","want":{"title":"Dune Part Two","year":2024,"resolution":"2160p","quality":"WEB-DL","codec":"HEVC","audio":["Atmos","DDP"],"channels":"5.1","hdr":["DV","HDR"],"group":"FLUX"}}
+{"name":"The.Matrix.1999.REMASTERED.1080p.BluRay.x264.DTS-HD.MA.5.1-FGT","want":{"title":"The Matrix","year":1999,"flags":["REMASTERED"],"resolution":"1080p","quality":"BluRay","codec":"AVC","group":"FGT"}}
+{"name":"Blade.Runner.2049.2017.2160p.UHD.BluRay.x265.10bit.HDR.TrueHD.7.1.Atmos-SWTYBLZ","want":{"title":"Blade Runner 2049","year":2017,"resolution":"2160p","quality":"BluRay","codec":"HEVC","bit_depth":10,"hdr":["HDR"],"audio":["Atmos","TrueHD"],"channels":"7.1","group":"SWTYBLZ"}}
+{"name":"1917.2019.1080p.BluRay.x264-SPARKS","want":{"title":"1917","year":2019,"resolution":"1080p","quality":"BluRay","group":"SPARKS"}}
+{"name":"2001.A.Space.Odyssey.1968.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.5.1-EPSiLON","want":{"title":"2001 A Space Odyssey","year":1968,"quality":"REMUX","hdr":["HDR"],"codec":"HEVC","group":"EPSiLON"}}
+{"name":"Death.Race.2000.1975.1080p.BluRay.x264-GUACAMOLE","want":{"title":"Death Race 2000","year":1975,"group":"GUACAMOLE"}}
+{"name":"Web.of.Lies.2016.1080p.WEBRip.x264-RARBG","want":{"title":"Web of Lies","year":2016,"quality":"WEBRip","group":"RARBG"}}
+{"name":"The.French.Dispatch.2021.1080p.WEB-DL.DDP5.1.H.264-EVO","want":{"title":"The French Dispatch","year":2021,"languages":[],"quality":"WEB-DL","group":"EVO"}}
+{"name":"The.Italian.Job.2003.720p.BluRay.x264-SiNNERS","want":{"title":"The Italian Job","year":2003,"languages":[],"resolution":"720p"}}
+{"name":"Inception.2010.PROPER.720p.BluRay.x264-SiNNERS","want":{"title":"Inception","year":2010,"flags":["PROPER"],"resolution":"720p","group":"SiNNERS"}}
+{"name":"Avatar.The.Way.of.Water.2022.1080p.AMZN.WEB-DL.DDP5.1.H.264-CMRG","want":{"title":"Avatar The Way of Water","year":2022,"quality":"WEB-DL","codec":"AVC","group":"CMRG"}}
+{"name":"The.Lord.of.the.Rings.The.Return.of.the.King.2003.EXTENDED.1080p.BluRay.x264-SADPANDA","want":{"title":"The Lord of the Rings The Return of the King","year":2003,"flags":["EXTENDED"],"group":"SADPANDA"}}
+{"name":"Interstellar.2014.IMAX.2160p.WEB-DL.DDP5.1.HEVC-SMURF","want":{"title":"Interstellar","year":2014,"flags":["IMAX"],"resolution":"2160p","codec":"HEVC"}}
+{"name":"Barbie.2023.HDCAM.x264-SUNSCREEN","want":{"title":"Barbie","year":2023,"quality":"CAM","group":"SUNSCREEN"}}
+{"name":"Joker.Folie.a.Deux.2024.1080p.TELESYNC.x264-SyncUP","want":{"title":"Joker Folie a Deux","year":2024,"quality":"TS","resolution":"1080p"}}
+{"name":"Deadpool.and.Wolverine.2024.HDTS.1080p.x264-TOPAZ","want":{"title":"Deadpool and Wolverine","year":2024,"quality":"TS"}}
+{"name":"Some.Movie.2019.DVDSCR.XviD-EVO","want":{"title":"Some Movie","year":2019,"quality":"SCR","codec":"XviD","group":"EVO"}}
+{"name":"Pulp.Fiction.1994.DVDRip.XviD-SAiNTS","want":{"title":"Pulp Fiction","year":1994,"quality":"DVDRip","codec":"XviD","group":"SAiNTS"}}
+{"name":"Spirited.Away.2001.JAPANESE.1080p.BluRay.x264.DTS-WiKi","want":{"title":"Spirited Away","year":2001,"languages":["ja"],"audio":["DTS"],"group":"WiKi"}}
+{"name":"Amelie.2001.FRENCH.1080p.BluRay.x264-AiRLiNE","want":{"title":"Amelie","year":2001,"languages":["fr"]}}
+{"name":"Le.Comte.de.Monte-Cristo.2024.MULTi.TRUEFRENCH.1080p.WEB-DL.H264-FW","want":{"title":"Le Comte de Monte-Cristo","year":2024,"languages":["multi","fr"],"codec":"AVC","group":"FW"}}
+{"name":"Dune.2021.MULTi.VFF.2160p.10bit.4KLight.HDR.BluRay.x265.AC3.5.1-QTZ","want":{"title":"Dune","year":2021,"languages":["multi","fr"],"bit_depth":10,"hdr":["HDR"],"audio":["DD"],"channels":"5.1"}}
+{"name":"Der.Untergang.2004.German.DL.1080p.BluRay.x264-DETAiLS","want":{"title":"Der Untergang","year":2004,"languages":["de"],"group":"DETAiLS"}}
+{"name":"La.Casa.de.Papel.S01.SPANISH.1080p.NF.WEB-DL.DDP5.1.x264-NTb","want":{"title":"La Casa de Papel","seasons":[1],"episodes":[],"languages":["es"],"group":"NTb"}}
+{"name":"Coco.2017.1080p.LATINO.BluRay.x264-NAISU","want":{"title":"Coco","year":2017,"languages":["es-419"]}}
+{"name":"RRR.2022.1080p.ZEE5.WEB-DL.Hindi.Tamil.Telugu.DDP5.1.x264-HDHub","want":{"title":"RRR","year":2022,"languages":["hi","ta","te"]}}
+{"name":"Parasite.2019.KOREAN.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1-FGT","want":{"title":"Parasite","year":2019,"languages":["ko"],"quality":"REMUX"}}
+{"name":"Gladiator.II.2024.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir","want":{"title":"Gladiator II","year":2024,"quality":"WEBRip","bit_depth":10,"codec":"HEVC","group":"NeoNoir"}}
+{"name":"Alien.Romulus.2024.2160p.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H.265-FLUX","want":{"title":"Alien Romulus","hdr":["DV","HDR10+"],"audio":["Atmos","DDP"]}}
+{"name":"Top.Gun.Maverick.2022.2160p.UHD.BluRay.x265.10bit.HDR.DTS-X.7.1-SWTYBLZ","want":{"title":"Top Gun Maverick","audio":["DTS:X"],"bit_depth":10}}
+{"name":"Arrival.2016.1080p.BluRay.DD5.1.x264-VietHD","want":{"title":"Arrival","audio":["DD"],"channels":"5.1","group":"VietHD"}}
+{"name":"Avatar.2009.3D.HSBS.1080p.BluRay.x264-YIFY","want":{"title":"Avatar","year":2009,"flags":["3D"]}}
+{"name":"Blade.Runner.1982.The.Final.Cut.Directors.Cut.1080p.BluRay.x264","want":{"title":"Blade Runner","year":1982,"flags":["DC"]}}
+{"name":"Wonka.2023.1080p.WEB.H264-SLOT","want":{"title":"Wonka","year":2023,"quality":"WEB-DL","codec":"AVC","group":"SLOT"}}
+{"name":"The.Holdovers.2023.REPACK.1080p.WEB.h264-ETHEL","want":{"title":"The Holdovers","flags":["REPACK"],"group":"ETHEL"}}
+{"name":"Old.Movie.1959.480p.DVD.MPEG-2-GROUP","want":{"title":"Old Movie","year":1959,"resolution":"480p","quality":"DVD","codec":"MPEG-2"}}
+{"name":"Movie.Name.2020.HDRip.XviD.AC3-EVO","want":{"title":"Movie Name","year":2020,"quality":"HDRip","audio":["DD"],"group":"EVO"}}
+{"name":"Up.2009.1080p.BluRay.x264-CiNEFiLE","want":{"title":"Up","year":2009}}
+{"name":"It.2017.1080p.BluRay.x264-SPARKS","want":{"title":"It","year":2017,"languages":[]}}
+{"name":"Her.2013.1080p.BluRay.x264-SPARKS","want":{"title":"Her","year":2013}}
+{"name":"Cam.2018.1080p.NF.WEB-DL.DD5.1.x264-NTG","want":{"title":"Cam","year":2018,"quality":"WEB-DL"}}
+{"name":"Taken.2008.EXTENDED.1080p.BluRay.x264-HDMaNiAcS","want":{"title":"Taken","flags":["EXTENDED"]}}
+{"name":"Mission.Impossible.Dead.Reckoning.Part.One.2023.1080p.WEB-DL.DDP5.1.Atmos.H.264-FLUX","want":{"title":"Mission Impossible Dead Reckoning Part One","year":2023}}
+{"name":"Spider-Man.Across.the.Spider-Verse.2023.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX","want":{"title":"Spider-Man Across the Spider-Verse","year":2023}}
+{"name":"Mad.Max.Fury.Road.2015.1080p.BluRay.10bit.HEVC.6CH-MkvCage","want":{"title":"Mad Max Fury Road","codec":"HEVC","bit_depth":10}}
+// --- movies: spaces / brackets (YTS, P2P) ---
+{"name":"The Shawshank Redemption (1994) [1080p] [BluRay] [5.1] [YTS.MX]","want":{"title":"The Shawshank Redemption","year":1994,"resolution":"1080p","quality":"BluRay","channels":"5.1"}}
+{"name":"Everything Everywhere All at Once (2022) [2160p] [4K] [WEB] [5.1] [YTS.MX]","want":{"title":"Everything Everywhere All at Once","year":2022,"resolution":"2160p","quality":"WEB-DL"}}
+{"name":"Poor Things (2023) 1080p WEB-DL x265 10bit EAC3 5.1-Silence","want":{"title":"Poor Things","year":2023,"codec":"HEVC","audio":["DDP"],"group":"Silence"}}
+{"name":"Killers of the Flower Moon (2023) (2160p ATVP WEB-DL Hybrid H265 DV HDR10+ DDP Atmos 5.1 English - HONE)","want":{"title":"Killers of the Flower Moon","year":2023,"resolution":"2160p","hdr":["DV","HDR10+"]}}
+{"name":"The Godfather 1972 Remastered 1080p BluRay x264 AAC 5.1 - Hon3y","want":{"title":"The Godfather","year":1972,"flags":["REMASTERED"],"audio":["AAC"]}}
+{"name":"Moana 2 2024 1080p WEB-DL HEVC x265 5.1 BONE","want":{"title":"Moana 2","year":2024,"codec":"HEVC","channels":"5.1"}}
+{"name":"www.Torrenting.com - Anora.2024.1080p.WEBRip.x264-LAMA","want":{"title":"Anora","year":2024,"group":"LAMA"}}
+{"name":"[ www.Speed.cd ] - The.Substance.2024.720p.WEB.H264-ROSiN","want":{"title":"The Substance","year":2024,"resolution":"720p"}}
+{"name":"Conclave.2024.1080p.WEBRip.x265.10bit.AAC5.1-[YTS.MX].mp4","want":{"title":"Conclave","year":2024,"container":"mp4","audio":["AAC"],"channels":"5.1"}}
+{"name":"Nosferatu.2024.1080p.AMZN.WEB-DL.DDP5.1.Atmos.H.264-FLUX[TGx]","want":{"title":"Nosferatu","group":"FLUX"}}
+// --- series: episodes ---
+{"name":"The.Last.of.Us.S01E03.Long.Long.Time.2160p.MAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX","want":{"title":"The Last of Us","seasons":[1],"episodes":[3],"resolution":"2160p","group":"FLUX"}}
+{"name":"Breaking.Bad.S05E14.Ozymandias.1080p.BluRay.x264-ROVERS","want":{"title":"Breaking Bad","seasons":[5],"episodes":[14],"group":"ROVERS"}}
+{"name":"Game.of.Thrones.S08E06.1080p.WEB.H264-MEMENTO","want":{"title":"Game of Thrones","seasons":[8],"episodes":[6],"quality":"WEB-DL"}}
+{"name":"Severance.S02E01.Hello.Ms.Cobel.2160p.ATVP.WEB-DL.DDP5.1.DV.H.265-NTb","want":{"title":"Severance","seasons":[2],"episodes":[1],"hdr":["DV"]}}
+{"name":"The.Office.US.S03E01E02.720p.WEB-DL.DD5.1.H.264","want":{"title":"The Office US","seasons":[3],"episodes":[1,2]}}
+{"name":"Friends.S01E01-E03.1080p.BluRay.x265-RARBG","want":{"title":"Friends","seasons":[1],"episodes":[1,2,3]}}
+{"name":"Lost.S01E01-02.Pilot.720p.BluRay.x264","want":{"title":"Lost","seasons":[1],"episodes":[1,2]}}
+{"name":"Doctor.Who.2005.S13E01.1080p.HDTV.x264-ORGANiC","want":{"title":"Doctor Who","year":2005,"seasons":[13],"episodes":[1],"quality":"HDTV"}}
+{"name":"Shogun.2024.S01E10.A.Dream.of.a.Dream.2160p.DSNP.WEB-DL.DDP5.1.HDR.H.265-NTb","want":{"title":"Shogun","year":2024,"seasons":[1],"episodes":[10],"hdr":["HDR"]}}
+{"name":"S.W.A.T.2017.S07E13.1080p.WEB.h264-ETHEL","want":{"title":"SWAT","year":2017,"seasons":[7],"episodes":[13]}}
+{"name":"Marvels.Agents.of.S.H.I.E.L.D.S07E01.720p.HDTV.x264-AVS","want":{"title":"Marvels Agents of SHIELD","seasons":[7],"episodes":[1]}}
+{"name":"9-1-1.S07E01.1080p.WEB.h264-ETHEL","want":{"title":"9-1-1","seasons":[7],"episodes":[1]}}
+{"name":"The.100.S07E16.1080p.WEB.H264-GGEZ","want":{"title":"The 100","seasons":[7],"episodes":[16]}}
+{"name":"24.S01E01.720p.BluRay.x264-SiNNERS","want":{"title":"24","seasons":[1],"episodes":[1]}}
+{"name":"Mr.Robot.S04E13.Hello.Elliot.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb","want":{"title":"Mr Robot","seasons":[4],"episodes":[13]}}
+{"name":"Seinfeld.4x11.The.Contest.DVDRip.XviD","want":{"title":"Seinfeld","seasons":[4],"episodes":[11],"quality":"DVDRip"}}
+{"name":"The Bear S03E01 Tomorrow 1080p DSNP WEB-DL DDP5 1 H 264-NTb","want":{"title":"The Bear","seasons":[3],"episodes":[1]}}
+{"name":"Stranger Things - S04E09 - Chapter Nine The Piggyback 2160p.mkv","want":{"title":"Stranger Things","seasons":[4],"episodes":[9],"container":"mkv"}}
+{"name":"House.of.the.Dragon.S02E08.FRENCH.720p.WEB.H264-FW","want":{"title":"House of the Dragon","seasons":[2],"episodes":[8],"languages":["fr"]}}
+{"name":"The.Boys.S04E08.MULTi.1080p.AMZN.WEB-DL.DDP5.1.H.264-FW","want":{"title":"The Boys","languages":["multi"]}}
+{"name":"Fallout.S01E01.The.End.2160p.AMZN.WEB-DL.DDP5.1.Atmos.HDR10Plus.H.265-FLUX","want":{"title":"Fallout","hdr":["HDR10+"],"seasons":[1],"episodes":[1]}}
+{"name":"Yellowstone.2018.S05E14.PROPER.1080p.WEB.h264-ETHEL","want":{"title":"Yellowstone","year":2018,"flags":["PROPER"]}}
+{"name":"Andor.S02E12.1080p.DSNP.WEB-DL.DDP5.1.H.264-FLUX.mkv","want":{"title":"Andor","seasons":[2],"episodes":[12],"container":"mkv","group":"FLUX"}}
+{"name":"La.Casa.de.Papel.Temporada.3.Cap.301.HDTV.720p.Castellano","want":{"title":"La Casa de Papel","seasons":[3],"episodes":[1],"languages":["es"]}}
+{"name":"Dark.S01E01.GERMAN.DL.1080p.WEBRip.x264-TVS","want":{"title":"Dark","languages":["de"],"seasons":[1],"episodes":[1]}}
+// --- series: season packs ---
+{"name":"Breaking.Bad.S01.1080p.BluRay.x264-ROVERS","want":{"title":"Breaking Bad","seasons":[1],"episodes":[]}}
+{"name":"The.Sopranos.S01-S06.COMPLETE.1080p.BluRay.x264","want":{"title":"The Sopranos","seasons":[1,2,3,4,5,6],"complete":true}}
+{"name":"Friends.Complete.Series.S01-S10.1080p.BluRay.x265-HiQVE","want":{"title":"Friends","complete":true,"seasons":[1,2,3,4,5,6,7,8,9,10]}}
+{"name":"The Wire Season 1-5 Complete 720p BluRay x264","want":{"title":"The Wire","seasons":[1,2,3,4,5],"complete":true}}
+{"name":"Peaky Blinders Season 6 1080p NF WEB-DL DDP5.1 x264","want":{"title":"Peaky Blinders","seasons":[6],"episodes":[]}}
+{"name":"Seinfeld.Complete.Series.DVDRip.XviD","want":{"title":"Seinfeld","complete":true,"quality":"DVDRip"}}
+{"name":"Fargo.S01.S02.S03.1080p.BluRay.x264","want":{"title":"Fargo","seasons":[1,2,3]}}
+{"name":"Dark.Staffel.1.German.DL.1080p","want":{"title":"Dark","seasons":[1],"languages":["de"]}}
+{"name":"Les.Revenants.Saison.2.FRENCH.720p.HDTV","want":{"title":"Les Revenants","seasons":[2],"languages":["fr"]}}
+{"name":"Arcane.S02.MULTi.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FW","want":{"title":"Arcane","seasons":[2],"languages":["multi"]}}
+{"name":"The.Expanse.S01-06.1080p.BluRay.x265","want":{"title":"The Expanse","seasons":[1,2,3,4,5,6]}}
+// --- anime ---
+{"name":"[SubsPlease] Jujutsu Kaisen - 24 (1080p) [A1B2C3D4].mkv","want":{"title":"Jujutsu Kaisen","episodes":[24],"resolution":"1080p","group":"SubsPlease","anime":true,"container":"mkv"}}
+{"name":"[Erai-raws] One Piece - 1085 [1080p][Multiple Subtitle][9F2A1B3C].mkv","want":{"title":"One Piece","episodes":[1085],"group":"Erai-raws","anime":true}}
+{"name":"[HorribleSubs] Shingeki no Kyojin - 59 [720p].mkv","want":{"title":"Shingeki no Kyojin","episodes":[59],"resolution":"720p","group":"HorribleSubs"}}
+{"name":"[SubsPlease] Sousou no Frieren - 01 ~ 28 (1080p) [Batch]","want":{"title":"Sousou no Frieren","episodes":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28],"group":"SubsPlease"}}
+{"name":"[Judas] Vinland Saga (Season 2) [1080p][HEVC x265 10bit][Multi-Subs] (Batch)","want":{"title":"Vinland Saga","seasons":[2],"codec":"HEVC","bit_depth":10,"group":"Judas"}}
+{"name":"[SubsPlease] Kimetsu no Yaiba S3 - 05 (1080p) [ABCDEF12].mkv","want":{"title":"Kimetsu no Yaiba","seasons":[3],"episodes":[5]}}
+{"name":"[ASW] Dandadan - 12 [1080p HEVC x265 10Bit][AAC]","want":{"title":"Dandadan","episodes":[12],"codec":"HEVC","group":"ASW"}}
+{"name":"[Anime Time] Naruto Shippuden (001-500) [Dual Audio][1080p][HEVC 10bit x265][AAC][Eng Sub]","want":{"title":"Naruto Shippuden","group":"Anime Time","languages":["multi"],"codec":"HEVC"}}
+{"name":"[Erai-raws] Spy x Family - 25v2 [1080p][Multiple Subtitle].mkv","want":{"title":"Spy x Family","episodes":[25]}}
+{"name":"Cowboy.Bebop.S01.1080p.BluRay.10bit.x265.Dual.Audio-Bluespeed","want":{"title":"Cowboy Bebop","seasons":[1],"languages":["multi"]}}
+// --- file names inside packs ---
+{"name":"Breaking Bad - S02E03 - Bit by a Dead Bee.mkv","want":{"title":"Breaking Bad","seasons":[2],"episodes":[3]}}
+{"name":"Episode 05.mkv","want":{"episodes":[5]}}
+{"name":"E07 - The Pilot.mp4","want":{"episodes":[7]}}
+{"name":"the.office.s02e05.720p.mkv","want":{"title":"the office","seasons":[2],"episodes":[5]}}
+{"name":"Sample/sample-the.office.s02e05.720p.mkv","want":{"seasons":[2],"episodes":[5]}}
+{"name":"Movie.Name.2019.1080p.BluRay.x264-GRP.sample.mkv","want":{"flags":["SAMPLE"]}}
+// --- regressions found by probing (2026-12-08) ---
+{"name":"Alien.1979.Directors.Cut.1080p.BluRay.x264-AMIABLE","want":{"title":"Alien","year":1979,"flags":["DC"],"group":"AMIABLE"}}
+{"name":"Its.Always.Sunny.in.Philadelphia.S16E01.1080p.WEB.H264-SuccessfulCrab","want":{"title":"Its Always Sunny in Philadelphia","seasons":[16],"episodes":[1]}}
+{"name":"The.Daily.Show.2024.10.05.720p.WEB.h264-EDITH","want":{"title":"The Daily Show","date":"2024-10-05","year":2024,"episodes":[]}}
+{"name":"Planet.Earth.II.2016.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.5.1-EPSiLON","want":{"title":"Planet Earth II","quality":"REMUX","audio":["DTS-HD MA"],"channels":"5.1"}}
+{"name":"Avengers Endgame 2019 1080p HDRip x264 AAC [MW]","want":{"title":"Avengers Endgame","year":2019,"quality":"HDRip","group":"MW"}}
+{"name":"Kill.Bill.Vol.1.2003.1080p.BluRay.DTS.x264-CtrlHD","want":{"title":"Kill Bill Vol 1","year":2003,"audio":["DTS"]}}
+{"name":"Star.Wars.Episode.IV.A.New.Hope.1977.1080p.BluRay.x264","want":{"title":"Star Wars Episode IV A New Hope","year":1977,"episodes":[]}}
+{"name":"Rocky.IV.1985.DC.1080p","want":{"title":"Rocky IV","flags":["DC"]}}
+{"name":"Ted.Lasso.S03.COMPLETE.720p.ATVP.WEBRip.x264-GalaxyTV[TGx]","want":{"title":"Ted Lasso","seasons":[3],"complete":true,"group":"GalaxyTV"}}
+{"name":"Dexter New Blood S01E01 Cold Snap 1080p AMZN WEB-DL DDP5 1 H 264-NTb","want":{"title":"Dexter New Blood","channels":"5.1","codec":"AVC"}}
+{"name":"Hindi.Movie.2023.1080p.HDTC.x264-HDHub","want":{"title":"Hindi Movie","quality":"TC","languages":[]}}
+{"name":"Movie.2023.HC.HDRip.x264","want":{"title":"Movie","flags":["HC"]}}
+{"name":"Bluey.S03E01.1080p.DSNP.WEB-DL.AAC2.0.H.264-NTb","want":{"title":"Bluey","audio":["AAC"],"channels":"2.0"}}
+{"name":"Doctor.Who.S01E01.Rose.2005.DVDRip","want":{"title":"Doctor Who","seasons":[1],"episodes":[1],"year":2005}}
+{"name":"[Commie] Steins;Gate - 01 [BD 1080p AAC] [5D8E4B2A].mkv","want":{"title":"Steins;Gate","episodes":[1],"group":"Commie"}}
+{"name":"The Pianist 2002 720p BrRip x264 YIFY","want":{"title":"The Pianist","quality":"BDRip"}}
+{"name":"Mission Impossible - Fallout (2018) [1080p]","want":{"title":"Mission Impossible - Fallout","year":2018,"episodes":[]}}
+{"name":"Fast.X.2023.1080p.WEB-DL.DDP5.1.Atmos.H.264-AOC","want":{"title":"Fast X","year":2023}}
+{"name":"Star.Trek.The.Next.Generation.S01-S07.Complete.1080p.BluRay.x264","want":{"title":"Star Trek The Next Generation","seasons":[1,2,3,4,5,6,7]}}
+{"name":"Gen.V.S01E01.1080p.WEB.H264-SuccessfulCrab","want":{"title":"Gen V"}}
+{"name":"Ip.Man.2008.1080p.BluRay.x264","want":{"title":"Ip Man"}}
+{"name":"It.Ends.With.Us.2024.1080p.WEB.h264-ETHEL","want":{"title":"It Ends With Us"}}
+{"name":"Max.Payne.2008.1080p.BluRay","want":{"title":"Max Payne"}}
+{"name":"Dual.2022.1080p.WEB","want":{"title":"Dual","languages":[]}}
+{"name":"Cars.3.2017.1080p.BluRay.x264-Geckos","want":{"title":"Cars 3","year":2017}}

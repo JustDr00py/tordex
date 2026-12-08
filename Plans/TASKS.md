@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 1 (Storage and core domain). Next: `internal/parse`.
+**Current phase:** 1 (Storage and core domain). Next: `internal/meta`.
 
 ---
 
@@ -20,8 +20,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Phase 1: Storage and core domain
 - [x] `internal/store`: pgx pool, embedded goose migrations (schema from TDD §5); `serve` migrates at startup, `/readyz` checks migrations, `tordex migrate` works
 - [x] Job queue on Postgres (`SKIP LOCKED`), worker pool, retry/backoff, integration tests (`internal/jobs`; not started by `serve` yet because no job kinds exist; wire it in with the first handler, Phase 2/3)
-- [ ] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime)
-- [ ] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names)
+- [x] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime, plus daily-show air dates); ~39 µs/name
+- [~] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names). Harness done; 134 hand-written cases in common real-world naming styles. Still needs real names from a DMM hashlist or Prowlarr dump (Phase 3), then fix what they expose
 - [ ] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping
 - [ ] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
 - [ ] `tordex reparse` command (rerun the parser and matcher when their versions change)
@@ -76,6 +76,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 1 release-name parser
+- **Done:** `internal/parse` (`Parse(name) Result`, `Version = 1`, `IsCamQuality`). PTT-style detectors claim spans; the title ends at the earliest token. "Weak" words that also appear in titles (web, cam, ts, dv, hdr, language names, service tags) only count after a strong token (year/episode/resolution), or when written in capitals in a mixed-case name. Corpus harness `TestCorpus` reads `testdata/names.jsonl` and checks only the fields each line lists. Performance: patterns match an ASCII-lowercased copy (no `(?i)`), are anchored at word starts, and skip by a first-byte set computed from the regexp syntax tree (`pattern.go`): 334 → 39 µs/name.
+- **Known gaps:** names that carry no year, episode or resolution keep trailing tags in the title; group is missing for names without a `-GROUP` suffix (e.g. "... x264 YIFY"); daily shows give `date` but the matcher still has to use it. `store.Parsed` doesn't yet hold date/channels/bit depth/flags; decide in the matcher/reparse task.
+- **Next:** `internal/meta` (Cinemeta client + `meta_titles` cache), then `internal/match`.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 1 store + job queue
 - **Done:**
