@@ -69,6 +69,19 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 			}
 		})
 	}
+	var requests *addon.RequestCounter
+	if tz != nil {
+		requests = &addon.RequestCounter{Store: db, Log: log}
+		if cfg.Has(config.RoleAPI) {
+			workers.Go(func() { requests.Run(ctx, time.Minute) })
+		}
+		if cfg.Has(config.RoleIngest) {
+			refresher := &addon.PopularRefresher{Store: db, Jobs: queue, Wake: runner.Wake, Log: log,
+				Top: addon.DefaultRefreshTop, Window: addon.DefaultRefreshWindow,
+				MaxAge: addon.DefaultRefreshMaxAge, Every: addon.DefaultRefreshEvery}
+			workers.Go(func() { refresher.Run(ctx) })
+		}
+	}
 	// Stop and drain the workers on every return path (stop cancels ctx even
 	// when the HTTP server failed on its own).
 	defer func() { stop(); workers.Wait() }()
@@ -79,7 +92,7 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		(&addon.Server{
 			PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log,
 			Store: db, Trackers: cfg.Trackers, Jobs: queue, Wake: runner.Wake,
-			SearchEnabled: tz != nil, WaitForMiss: cfg.WaitForMiss,
+			SearchEnabled: tz != nil, WaitForMiss: cfg.WaitForMiss, Requests: requests,
 		}).Register(mux)
 	}
 

@@ -53,17 +53,18 @@ func TestCache(t *testing.T) {
 	c := newCache(2)
 	now := time.Unix(0, 0)
 	c.now = func() time.Time { return now }
-	c.put("a", []byte("A"), time.Minute)
-	if b, ttl, ok := c.get("a"); !ok || string(b) != "A" || ttl != time.Minute {
+	entry := func(b string) cacheEntry { return cacheEntry{body: []byte(b), ttl: time.Minute, searchKey: "tt1"} }
+	c.put("a", entry("A"))
+	if e, ok := c.get("a"); !ok || string(e.body) != "A" || e.ttl != time.Minute || e.searchKey != "tt1" {
 		t.Fatal("miss")
 	}
 	now = now.Add(2 * time.Minute)
-	if _, _, ok := c.get("a"); ok {
+	if _, ok := c.get("a"); ok {
 		t.Error("expired entry returned")
 	}
-	c.put("b", []byte("B"), time.Minute)
-	c.put("c", []byte("C"), time.Minute)
-	c.put("d", []byte("D"), time.Minute)
+	c.put("b", entry("B"))
+	c.put("c", entry("C"))
+	c.put("d", entry("D"))
 	if len(c.data) > 2 {
 		t.Errorf("cache grew to %d", len(c.data))
 	}
@@ -100,5 +101,33 @@ func TestStreamFormatGolden(t *testing.T) {
 	}
 	if string(append(got, '\n')) != string(want) {
 		t.Errorf("stream format changed; diff against %s:\n%s", golden, got)
+	}
+}
+
+func TestParseIDRejectsBadIMDb(t *testing.T) {
+	for _, c := range []struct{ typ, id string }{
+		{"movie", "tt"}, {"movie", "tt12a"}, {"movie", "tt../x"}, {"series", "ttx:1:2"}, {"movie", "tt12345678901"},
+	} {
+		if _, err := parseID(c.typ, c.id); err == nil {
+			t.Errorf("parseID(%s, %q) accepted", c.typ, c.id)
+		}
+	}
+	if _, err := parseID("series", "tt0903747:5:3"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestParseSearchKey(t *testing.T) {
+	five := 5
+	for _, p := range []SearchPayload{{IMDbID: "tt0111161"}, {IMDbID: "tt0903747", Season: &five}} {
+		got, err := ParseSearchKey(SearchKey(p.IMDbID, p.Season))
+		if err != nil || got.IMDbID != p.IMDbID || fmtp(got.Season) != fmtp(p.Season) {
+			t.Errorf("round trip %+v: %+v, %v", p, got, err)
+		}
+	}
+	for _, bad := range []string{"", "x", "tt1:x", "tt1:-1", "kitsu:1"} {
+		if _, err := ParseSearchKey(bad); err == nil {
+			t.Errorf("ParseSearchKey(%q) accepted", bad)
+		}
 	}
 }

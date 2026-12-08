@@ -61,6 +61,52 @@ func TestEnqueueDedupe(t *testing.T) {
 	}
 }
 
+func TestDuplicatePullsUnstartedJobForward(t *testing.T) {
+	q := newQueue(t)
+	ctx := context.Background()
+	runAt := func(id int64) (at time.Time) {
+		_ = q.pool.QueryRow(ctx, `SELECT run_at FROM jobs WHERE id = $1`, id).Scan(&at)
+		return
+	}
+	later := time.Now().Add(time.Hour)
+
+	// A refresh scheduled in an hour; a user's request now pulls it forward.
+	id, _, _ := q.Enqueue(ctx, NewJob{Kind: "search", DedupeKey: "a", RunAt: later})
+	if _, ins, _ := q.Enqueue(ctx, NewJob{Kind: "search", DedupeKey: "a"}); ins || time.Until(runAt(id)) > time.Second {
+		t.Errorf("not pulled forward: run_at in %s", time.Until(runAt(id)))
+	}
+	// A later duplicate never pushes it back.
+	if _, _, _ = q.Enqueue(ctx, NewJob{Kind: "search", DedupeKey: "a", RunAt: later}); time.Until(runAt(id)) > time.Second {
+		t.Error("pushed back")
+	}
+
+	// A job waiting out retry backoff keeps its delay.
+	id2, _, _ := q.Enqueue(ctx, NewJob{Kind: "search", DedupeKey: "b"})
+	var j Job
+	for _, c := range mustClaim(t, q, "search") {
+		if c.ID == id2 {
+			j = c
+		}
+	}
+	if err := q.Fail(ctx, j, errors.New("indexer down")); err != nil {
+		t.Fatal(err)
+	}
+	backoff := runAt(id2)
+	_, _, _ = q.Enqueue(ctx, NewJob{Kind: "search", DedupeKey: "b"})
+	if !runAt(id2).Equal(backoff) {
+		t.Errorf("backoff shortened: %s → %s", backoff, runAt(id2))
+	}
+}
+
+func mustClaim(t *testing.T, q *Queue, kind string) []Job {
+	t.Helper()
+	js, err := q.Claim(context.Background(), []string{kind}, 10, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return js
+}
+
 func TestClaimRespectsRunAtKindsAndLeases(t *testing.T) {
 	q := newQueue(t)
 	ctx := context.Background()

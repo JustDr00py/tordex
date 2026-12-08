@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -85,6 +86,9 @@ type request struct {
 }
 
 // parseID reads "tt123", "tt123:1:2", "kitsu:5" and "kitsu:5:12".
+// imdbRe is a valid IMDb title id.
+var imdbRe = regexp.MustCompile(`^tt[0-9]{1,10}$`)
+
 func parseID(typ, id string) (request, error) {
 	var r request
 	parts := strings.Split(id, ":")
@@ -94,6 +98,9 @@ func parseID(typ, id string) (request, error) {
 			return 0, fmt.Errorf("bad number %q", s)
 		}
 		return n, nil
+	}
+	if strings.HasPrefix(id, "tt") && !imdbRe.MatchString(parts[0]) {
+		return r, fmt.Errorf("bad imdb id %q", parts[0])
 	}
 	switch {
 	case strings.HasPrefix(id, "tt") && len(parts) == 1 && typ == "movie":
@@ -141,8 +148,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		return
 	}
 	key := typ + "/" + id + "/" + cfg.Encode()
-	if body, ttl, ok := s.cache.get(key); ok && !s.noCache {
-		writeRaw(w, body, ttl)
+	if e, ok := s.cache.get(key); ok && !s.noCache {
+		if e.searchKey != "" {
+			s.Requests.Add(e.searchKey)
+		}
+		writeRaw(w, e.body, e.ttl)
 		return
 	}
 
@@ -154,10 +164,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 			return
 		}
 		if !ok {
-			s.respond(w, key, nil)
+			s.respond(w, key, "", nil)
 			return
 		}
 	}
+	searchKey := SearchKey(req.imdbID, req.season)
+	s.Requests.Add(searchKey)
 
 	cands, err := s.Store.StreamCandidates(ctx, req.imdbID, req.season, req.episode, candidateLimit)
 	if err != nil {
@@ -177,7 +189,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 			ranked = rank.Rank(cands, opts)
 		}
 	}
-	s.respond(w, key, BuildStreams(ranked, s.Trackers))
+	s.respond(w, key, searchKey, BuildStreams(ranked, s.Trackers))
 }
 
 // resolveKitsu maps a Kitsu id to IMDb from the cached mapping only. When
@@ -274,7 +286,9 @@ func (s *Server) enqueue(ctx context.Context, j jobs.NewJob) int64 {
 	return id
 }
 
-func (s *Server) respond(w http.ResponseWriter, key string, streams []Stream) {
+// respond writes and caches the answer. searchKey is the title's search key
+// ("" if unknown), kept with the cached entry so cache hits are counted too.
+func (s *Server) respond(w http.ResponseWriter, key, searchKey string, streams []Stream) {
 	if streams == nil {
 		streams = []Stream{}
 	}
@@ -284,7 +298,7 @@ func (s *Server) respond(w http.ResponseWriter, key string, streams []Stream) {
 	if len(streams) == 0 {
 		ttl = emptyStreamTTL
 	}
-	s.cache.put(key, buf.Bytes(), ttl)
+	s.cache.put(key, cacheEntry{body: buf.Bytes(), ttl: ttl, searchKey: searchKey})
 	writeRaw(w, buf.Bytes(), ttl)
 }
 

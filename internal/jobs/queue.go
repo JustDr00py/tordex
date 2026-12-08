@@ -84,9 +84,14 @@ func (q *Queue) Enqueue(ctx context.Context, j NewJob) (id int64, inserted bool,
 		ON CONFLICT (kind, dedupe_key) WHERE dedupe_key IS NOT NULL AND failed_at IS NULL DO NOTHING
 		RETURNING id`, j.Kind, payload, key, runAt, maxAttempts).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Deduplicated: report the existing job.
-		err = q.pool.QueryRow(ctx, `SELECT id FROM jobs WHERE kind = $1 AND dedupe_key = $2 AND failed_at IS NULL`,
-			j.Kind, key).Scan(&id)
+		// Deduplicated: report the existing job. If it hasn't run yet and is
+		// scheduled later than this request, pull it forward (a user's search
+		// must not wait behind a staggered background refresh). Jobs in retry
+		// backoff (attempts > 0) keep their delay.
+		err = q.pool.QueryRow(ctx, `
+			UPDATE jobs SET run_at = CASE WHEN attempts = 0 THEN least(run_at, $3) ELSE run_at END
+			WHERE kind = $1 AND dedupe_key = $2 AND failed_at IS NULL
+			RETURNING id`, j.Kind, key, runAt).Scan(&id)
 		if err != nil {
 			return 0, false, fmt.Errorf("enqueue %s: find duplicate: %w", j.Kind, err)
 		}

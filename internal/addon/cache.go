@@ -16,27 +16,29 @@ type cache struct {
 }
 
 type cacheEntry struct {
-	body    []byte
-	ttl     time.Duration
-	expires time.Time
+	body      []byte
+	ttl       time.Duration
+	searchKey string // the title the answer is for ("" if unknown)
+	expires   time.Time
 }
 
 func newCache(max int) *cache {
 	return &cache{max: max, now: time.Now, data: make(map[string]cacheEntry, max)}
 }
 
-// get returns the body and the TTL it was stored with.
-func (c *cache) get(k string) ([]byte, time.Duration, bool) {
+// get returns an unexpired entry.
+func (c *cache) get(k string) (cacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.data[k]
 	if !ok || c.now().After(e.expires) {
-		return nil, 0, false
+		return cacheEntry{}, false
 	}
-	return e.body, e.ttl, true
+	return e, true
 }
 
-func (c *cache) put(k string, body []byte, ttl time.Duration) {
+// put stores e for e.ttl.
+func (c *cache) put(k string, e cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.data) >= c.max {
@@ -53,5 +55,6 @@ func (c *cache) put(k string, body []byte, ttl time.Duration) {
 			delete(c.data, key)
 		}
 	}
-	c.data[k] = cacheEntry{body: body, ttl: ttl, expires: c.now().Add(ttl)}
+	e.expires = c.now().Add(e.ttl)
+	c.data[k] = e
 }

@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 3 (ingest). Torznab search is done; next: popular-title refresh job, then the DMM hashlist importer.
+**Current phase:** 3 (ingest). Torznab search and popular-title refresh are done; next: the DMM hashlist importer.
 
 ---
 
@@ -41,7 +41,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Phase 3: Ingest v1 (Torznab + DMM)
 - [x] `internal/ingest/torznab`: Prowlarr search by imdbid + season (one search per season also finds packs and episodes), parse results, upsert, match with the IMDb id as hint
 - [x] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
-- [ ] Background job that refreshes popular titles
+- [x] Background job that refreshes popular titles: requests are counted per title (cache hits included) in memory and flushed every minute to `title_requests`. Every hour the 200 titles most requested in 7 days get a re-search if theirs is older than 12 h, staggered across the hour
 - [ ] `internal/ingest/dmm`: hashlist importer (scheduled + `tordex import dmm`), cursor in `source_state`
 - [ ] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase
 
@@ -78,6 +78,15 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 3 popular-title refresh
+- **Done:**
+  - `addon.RequestCounter` counts stream requests per search key (`tt…` or `tt…:season`) in memory and flushes every minute with one upsert into `title_requests` (migration 00006). Cache hits are counted too: entries now carry their search key. At most 50k keys are held between flushes.
+  - `addon.PopularRefresher` runs hourly in the ingest role when Prowlarr is configured. It re-queues searches for the 200 titles most requested in the last 7 days whose last search is over 12 h old, so popular titles never reach the 24 h stale point. Searches are spread across the hour through `run_at`. Request counts older than 8 days are pruned.
+  - `jobs.Enqueue`: a duplicate enqueue now pulls a not-yet-started job's `run_at` forward, so a user's search never waits behind a staggered refresh. Jobs in retry backoff keep their delay.
+  - Hardening: stream ids must be real IMDb ids (`tt` + 1–10 digits). Before this, `tt<anything>` was accepted and could be queued as a search.
+- **Next:** DMM hashlist importer.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 3 Torznab search
 - **Done:** `internal/ingest/torznab`. It lists Prowlarr's enabled torrent indexers (cached 1 h) and reads each one's `t=caps`, then queries every indexer that supports IMDb search in parallel: `t=movie`, or `t=tvsearch&season=N`. Infohash comes from the `infohash` attr, else from a hex or base32 magnet link. Items that only have a `.torrent` link are skipped. Each indexer gets an 8 s timeout, at most one request per 2 s, and a breaker that opens for 10 min after 5 failures. Health goes to `source_state`; the API key is redacted from errors. `Ingest` upserts with source `torznab:prowlarr/<indexer>`, stores seeders and matches each result using the IMDb id as hint. The `search` job handler is wired into `serve` when `TORDEX_PROWLARR_URL` is set, which also turns on the addon's miss handling (stale refresh + `WAIT_FOR_MISS`, see Phase 2).
