@@ -126,7 +126,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		return
 	}
 	key := typ + "/" + id + "/" + cfg.Encode()
-	if body, ttl, ok := s.cache.get(key); ok {
+	if body, ttl, ok := s.cache.get(key); ok && !s.noCache {
 		writeRaw(w, body, ttl)
 		return
 	}

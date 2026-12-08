@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -246,10 +247,12 @@ type MatchedTorrent struct {
 // MatchesFor lists torrents matched to a movie (season and episode nil) or an
 // episode, best confidence first.
 func (s *Store) MatchesFor(ctx context.Context, imdbID string, season, episode *int, limit int) ([]MatchedTorrent, error) {
+	cond, args := seasonEpisodeCond("", season, episode)
 	rows, err := s.Pool.Query(ctx, `
 		SELECT infohash, file_idx, confidence FROM matches
-		WHERE imdb_id = $1 AND season IS NOT DISTINCT FROM $2 AND episode IS NOT DISTINCT FROM $3
-		ORDER BY confidence DESC, infohash LIMIT $4`, imdbID, season, episode, limit)
+		WHERE imdb_id = $1 AND `+cond+`
+		ORDER BY confidence DESC, infohash, file_idx LIMIT $`+strconv.Itoa(len(args)+2),
+		append(append([]any{imdbID}, args...), limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("matches for %s: %w", imdbID, err)
 	}

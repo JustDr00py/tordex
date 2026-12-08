@@ -24,7 +24,8 @@ type Server struct {
 	Wake          func()   // optional: nudge the in-process job runner
 	SearchEnabled bool     // a search source is configured; enqueue searches on a miss
 
-	cache *cache
+	cache   *cache
+	noCache bool // benchmarks: measure the database path
 }
 
 // Register adds the addon routes to mux.

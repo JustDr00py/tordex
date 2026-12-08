@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 2 (Stremio addon). Next: the p95 benchmark (100k fixture torrents); the rest of the miss handling comes with Phase 3.
+**Current phase:** 2 is done apart from miss handling, which needs the Phase 3 search handler. Next: Phase 3 (Torznab + DMM ingest).
 
 ---
 
@@ -36,7 +36,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true` (`configurationRequired` when a password is set)
 - [x] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams). Other providers are accepted in the config but return P2P streams until the Phase 6 play endpoint
 - [x] Redact the config part of URLs from access logs (`addon.Middleware`, `RedactPath`)
-- [ ] Benchmark: p95 < 50 ms with 100k fixture torrents
+- [x] Benchmark: p95 < 50 ms with 100k fixture torrents. Measured p95 5.2 ms sequential and 7.3 ms at concurrency 8, response cache off (`TORDEX_BENCH=1 make test-integration`, `internal/addon/bench_integration_test.go`)
 
 ## Phase 3: Ingest v1 (Torznab + DMM)
 - [ ] `internal/ingest/torznab`: Prowlarr search by imdbid/season/ep, parse results, upsert
@@ -78,6 +78,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 2 latency benchmark
+- **Done:** opt-in benchmark seeding 100k torrents with SQL (5,000 titles of movies + series episodes, plus a "hot" title with 2,000 matches). It drives real HTTP requests with the response cache off and logs p50/p95/p99 per request kind. Final: movie p95 2.9 ms, episode p95 1.5 ms, hot p95 6.6 ms; overall p95 5.2 ms (c=1) and 7.3 ms (c=8).
+- **Found and fixed by measuring:** the hot title took 16–25 ms. EXPLAIN showed the planner hash-joining *all* torrents (parallel seq scan) before sorting and applying LIMIT. `StreamCandidates` now picks the top N from `matches` in a CTE and joins only those. Also: `IS NOT DISTINCT FROM $n` can't use the index, so season/episode conditions are now built per case (`seasonEpisodeCond`, also used by `MatchesFor`). Migration 00004 orders the lookup index like the query (it didn't fix the hot title by itself, but keeps the CTE's top-N cheap).
+- **Next:** Phase 3. The Torznab search handler turns on `SearchEnabled`; add stale-result refresh and `WAIT_FOR_MISS`.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 2 stream endpoint
 - **Done:**
