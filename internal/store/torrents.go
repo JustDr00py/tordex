@@ -157,24 +157,42 @@ type Parsed struct {
 	Languages     []string
 	Group         string
 	ParserVersion int
+	TitleNorm     string // match.Normalize(Title), for local title lookup
+}
+
+const saveParsedSQL = `
+	INSERT INTO parsed (infohash, title, year, seasons, episodes, resolution, quality, codec,
+	                    hdr, audio, languages, grp, parser_version, title_norm)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	ON CONFLICT (infohash) DO UPDATE SET
+		title = EXCLUDED.title, year = EXCLUDED.year, seasons = EXCLUDED.seasons,
+		episodes = EXCLUDED.episodes, resolution = EXCLUDED.resolution, quality = EXCLUDED.quality,
+		codec = EXCLUDED.codec, hdr = EXCLUDED.hdr, audio = EXCLUDED.audio,
+		languages = EXCLUDED.languages, grp = EXCLUDED.grp, parser_version = EXCLUDED.parser_version,
+		title_norm = EXCLUDED.title_norm`
+
+func saveParsedArgs(h InfoHash, p Parsed) []any {
+	return []any{h[:], nullStr(p.Title), nullInt(p.Year), nonNil(p.Seasons), nonNil(p.Episodes),
+		nullStr(p.Resolution), nullStr(p.Quality), nullStr(p.Codec),
+		nonNil(p.HDR), nonNil(p.Audio), nonNil(p.Languages), nullStr(p.Group), p.ParserVersion, nullStr(p.TitleNorm)}
 }
 
 // SaveParsed stores (or replaces) the parse result for a torrent.
 func (s *Store) SaveParsed(ctx context.Context, h InfoHash, p Parsed) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO parsed (infohash, title, year, seasons, episodes, resolution, quality, codec,
-		                    hdr, audio, languages, grp, parser_version)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-		ON CONFLICT (infohash) DO UPDATE SET
-			title = EXCLUDED.title, year = EXCLUDED.year, seasons = EXCLUDED.seasons,
-			episodes = EXCLUDED.episodes, resolution = EXCLUDED.resolution, quality = EXCLUDED.quality,
-			codec = EXCLUDED.codec, hdr = EXCLUDED.hdr, audio = EXCLUDED.audio,
-			languages = EXCLUDED.languages, grp = EXCLUDED.grp, parser_version = EXCLUDED.parser_version`,
-		h[:], nullStr(p.Title), nullInt(p.Year), nonNil(p.Seasons), nonNil(p.Episodes),
-		nullStr(p.Resolution), nullStr(p.Quality), nullStr(p.Codec),
-		nonNil(p.HDR), nonNil(p.Audio), nonNil(p.Languages), nullStr(p.Group), p.ParserVersion)
-	if err != nil {
+	if _, err := s.Pool.Exec(ctx, saveParsedSQL, saveParsedArgs(h, p)...); err != nil {
 		return fmt.Errorf("save parsed %s: %w", h, err)
+	}
+	return nil
+}
+
+// SaveParsedBatch stores many parse results in one round trip.
+func (s *Store) SaveParsedBatch(ctx context.Context, hs []InfoHash, ps []Parsed) error {
+	var b pgx.Batch
+	for i, h := range hs {
+		b.Queue(saveParsedSQL, saveParsedArgs(h, ps[i])...)
+	}
+	if err := s.Pool.SendBatch(ctx, &b).Close(); err != nil {
+		return fmt.Errorf("save %d parsed: %w", len(hs), err)
 	}
 	return nil
 }

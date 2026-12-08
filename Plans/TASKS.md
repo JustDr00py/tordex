@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 4 is complete. **Open issue:** matching DMM volume is too slow (~95 torrents/min against 568k+ torrents), which needs a decision before Phase 5 adds DHT volume. See the 2026-12-08 Phase 4 log entry.
+**Current phase:** 4 is complete, and so is local title matching (the fix for slow DMM matching). Next: Phase 5 (DHT crawler).
 
 ---
 
@@ -79,6 +79,22 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-08: Local title matching (fix for slow DMM matching)
+- **Decision (user):** match locally instead of one Cinemeta search per torrent.
+- **Done:**
+  - Migration 00010 adds `pg_trgm`, `parsed.title_norm` (`match.Normalize` of the parsed title), a GIN trigram index and a btree index.
+  - The `parse-pending` job (hourly, and after imports that add torrents) parses unparsed torrents offline in batches of 2,000 with pipelined inserts.
+  - `match.MatchTitle(imdbID)` loads the title (cached) and finds torrents whose `title_norm` equals, or trigram-resembles (≥ 0.45), any name or alias, with and without spaces. Only torrents not yet matched by the current matcher version are considered. Each is scored against that one title with the existing matcher. Matches are saved and marked; the rest stay in the background backlog.
+  - The `search` job now always runs `MatchTitle`, then Torznab if configured. So miss handling, freshness, `WAIT_FOR_MISS` and the popular refresh work without Prowlarr (`SearchEnabled` is always true).
+  - The background `match-pending` pass drops to concurrency 1.
+- **Live (dev stack, real DMM data):** the offline parse handled 748,925 torrents in about 3 min. First requests gave local matches of 211/271 candidates for *Dune: Part Two*, 701/839 for *The Office* (US) and 104/152 for *The Shawshank Redemption*. Samples were correct, and *Dune* 1984 and 2021 and *Dune: Part One* were correctly rejected. After the empty-answer cache expired the streams came back in 3–18 ms, with 50 streams each for the films.
+- **Known gaps:**
+  - "The Office PL S02E01" matched the US *Office*. The rule that lets "Name + country" match the base name also accepts other countries' remakes.
+  - Foreign-language titles ("Dune Parte Due") only match when an alias covers them (TMDB key).
+  - "Part 2" against "Part Two" isn't similar enough.
+  - Episodes in season packs appear once the file-list fetcher reaches them.
+- **Next:** Phase 5, DHT crawler. Its torrents go through `parse-pending` and local matching too.
+
 ### 2026-12-08: Phase 4 tracker scrape
 - **Done:**
   - `internal/trackerscrape`: a BEP 15 codec and a per-tracker client. It reuses the connection id for 50 s, retries lost packets, skips stray packets with the wrong transaction id, and continues when a tracker answers for fewer hashes than asked. Tracker error replies are surfaced. `ScrapeAll` queries every tracker in parallel and keeps the highest counts; a hash nobody answered for isn't updated.
@@ -87,7 +103,7 @@ Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / N
   - Removed `tracker.openbittorrent.com` from the default trackers: it's dead (timed out live) and would add a timeout to every batch.
 - **Live check:** Sintel scraped from the 5 live default trackers gave 307 seeders and 103 leechers. In the dev stack the first refresh had nothing due, because almost nothing is matched yet.
 - **Open issue (needs a decision):** the match backlog runs at about **95 torrents/min**, while DMM has already stored 568k torrents (820 of about 16k lists). Each unhinted torrent needs a Cinemeta search plus up to 3 metadata fetches, all under the 10 req/s cap, and DMM titles are too diverse for the cache to help much early on. At this rate the backlog would take months. Options are in the session summary.
-- **Blockers:** the matching throughput decision.
+- **Blockers:** the matching throughput decision. Resolved: see the local title matching entry.
 
 ### 2026-12-08: Phase 3 BEP 9 file lists
 - **Done:**

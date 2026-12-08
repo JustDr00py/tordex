@@ -137,6 +137,6 @@ func ToStore(p parse.Result) store.Parsed {
 		Title: p.Title, Year: p.Year, Seasons: p.Seasons, Episodes: p.Episodes,
 		Resolution: p.Resolution, Quality: p.Quality, Codec: p.Codec,
 		HDR: p.HDR, Audio: p.Audio, Languages: p.Languages, Group: p.Group,
-		ParserVersion: parse.Version,
+		ParserVersion: parse.Version, TitleNorm: Normalize(p.Title),
 	}
 }

@@ -27,6 +27,7 @@ const (
 	JobMatchPending = "match-pending"
 	JobFetchFiles   = "fetch-files"
 	JobScrapeSeeds  = "scrape-seeds"
+	JobParsePending = "parse-pending"
 )
 
 // fetchFiles fetches file lists for up to batch season packs (concurrency
@@ -84,10 +85,19 @@ feed:
 // nil when no Torznab source is configured, dmmImp when DMM is disabled.
 func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *match.Service, tz *torznab.Client, dmmImp *dmm.Importer, mf *metafetch.Fetcher, seeds *trackerscrape.Refresher, log *slog.Logger) map[string]jobs.Handler {
 	h := map[string]jobs.Handler{
-		// Parse and match torrents stored without matching (DMM, later DHT),
-		// and any parsed by an older version.
+		// Parse new torrents offline so title searches can find them locally.
+		JobParsePending: func(ctx context.Context, _ jobs.Job) error {
+			n, err := matcher.ParsePending(ctx, 2000)
+			if n > 0 {
+				log.Info("parsed new torrents", "count", n)
+			}
+			return err
+		},
+		// Background matching of everything not matched yet (one Cinemeta
+		// search per distinct title, at most 10 calls/s). Slow by design:
+		// requested titles are matched locally by the search job.
 		JobMatchPending: func(ctx context.Context, _ jobs.Job) error {
-			st, err := matcher.Reparse(ctx, match.ReparseOptions{Concurrency: 2})
+			st, err := matcher.Reparse(ctx, match.ReparseOptions{Concurrency: 1})
 			log.Info("match backlog pass done", "processed", st.Processed, "matched", st.Matched,
 				"unmatched", st.Unmatched, "failed", st.Failed, "elapsed", st.Elapsed.Round(time.Second).String())
 			return err
@@ -128,33 +138,42 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 			log.Info("dmm import done", "lists", st.Lists, "torrents", st.Torrents, "new", st.New,
 				"unreadable", st.Bad, "remaining", st.Remaining)
 			if st.New > 0 {
-				if _, _, qerr := queue.Enqueue(ctx, jobs.NewJob{Kind: JobMatchPending, DedupeKey: "all"}); qerr != nil {
-					log.Warn("enqueue match backlog", "err", qerr)
+				if _, _, qerr := queue.Enqueue(ctx, jobs.NewJob{Kind: JobParsePending, DedupeKey: "all"}); qerr != nil {
+					log.Warn("enqueue parse", "err", qerr)
 				}
 			}
 			return err
 		}
 	}
-	if tz != nil {
-		// Search Prowlarr for a title, store and match the results.
-		h[addon.JobSearch] = func(ctx context.Context, j jobs.Job) error {
-			var p addon.SearchPayload
-			if err := json.Unmarshal(j.Payload, &p); err != nil || p.IMDbID == "" {
-				return jobs.Permanent(fmt.Errorf("bad payload %s", j.Payload))
-			}
-			q := torznab.Query{IMDbID: p.IMDbID}
-			if p.Season != nil {
-				q.Season = *p.Season
-			}
-			results, err := tz.Search(ctx, q)
+	// Search for a title: match stored torrents locally by title, then (if
+	// configured) ask Prowlarr and match what it returns.
+	h[addon.JobSearch] = func(ctx context.Context, j jobs.Job) error {
+		var p addon.SearchPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil || p.IMDbID == "" {
+			return jobs.Permanent(fmt.Errorf("bad payload %s", j.Payload))
+		}
+		local, err := matcher.MatchTitle(ctx, p.IMDbID)
+		if err != nil {
+			return err
+		}
+		matched := local.Matched
+		season := 0
+		if p.Season != nil {
+			season = *p.Season
+		}
+		var tzSt torznab.IngestStats
+		if tz != nil {
+			results, err := tz.Search(ctx, torznab.Query{IMDbID: p.IMDbID, Season: season})
 			if err != nil {
 				return err // retried with backoff
 			}
-			st := torznab.Ingest(ctx, db, matcher, log, results, p.IMDbID)
-			log.Info("search done", "imdb", p.IMDbID, "season", q.Season, "results", st.Results,
-				"new", st.New, "matched", st.Matched, "failed", st.Failed)
-			return db.PutSearch(ctx, addon.SearchKey(p.IMDbID, p.Season), time.Now(), st.Matched)
+			tzSt = torznab.Ingest(ctx, db, matcher, log, results, p.IMDbID)
+			matched += tzSt.Matched
 		}
+		log.Info("search done", "imdb", p.IMDbID, "season", season,
+			"local_candidates", local.Candidates, "local_matched", local.Matched,
+			"torznab_results", tzSt.Results, "torznab_new", tzSt.New, "torznab_matched", tzSt.Matched)
+		return db.PutSearch(ctx, addon.SearchKey(p.IMDbID, p.Season), time.Now(), matched)
 	}
 	return h
 }
