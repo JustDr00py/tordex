@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 0 (Scaffolding), almost done. Next: Phase 1.
+**Current phase:** 1 (Storage and core domain). Next: `internal/parse`.
 
 ---
 
@@ -18,8 +18,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Short `README.md` with quick start; `git init` + first commit on `main` (472394d)
 
 ## Phase 1: Storage and core domain
-- [ ] `internal/store`: pgx pool, embedded goose migrations (schema from TDD §5)
-- [ ] Job queue on Postgres (`SKIP LOCKED`), worker pool, retry/backoff, integration tests
+- [x] `internal/store`: pgx pool, embedded goose migrations (schema from TDD §5); `serve` migrates at startup, `/readyz` checks migrations, `tordex migrate` works
+- [x] Job queue on Postgres (`SKIP LOCKED`), worker pool, retry/backoff, integration tests (`internal/jobs`; not started by `serve` yet because no job kinds exist; wire it in with the first handler, Phase 2/3)
 - [ ] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime)
 - [ ] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names)
 - [ ] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping
@@ -76,6 +76,17 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 1 store + job queue
+- **Done:**
+  - `internal/store`: `Open`/`Migrate`/`SchemaVersion`/`Ping` (reachable + migrated), `InfoHash` type, queries `UpsertTorrent` (merges sources, stores the first file list), `GetTorrent`, `UpdateSeeds`, `SaveParsed`/`GetParsed`, `ReplaceMatches`, `MatchesFor`. Migration `00001_init.sql`. goose v3.30.2 added.
+  - `internal/store/storetest`: creates a throwaway, migrated database per test (needs `TORDEX_TEST_DATABASE_URL`, set in the dev service).
+  - `internal/jobs`: `Queue` (Enqueue with dedupe, Claim, Extend, Complete, Fail, Release, Stats, PruneFailed) and `Runner` worker pool (lease heartbeat, panic → permanent failure, release on shutdown, `Wake`).
+  - `cmd/tordex`: `migrate` is real (only needs `TORDEX_DATABASE_URL`); `serve` migrates at startup with retry.
+  - `make lint`, `make test`, `make test-integration` pass (verified integration tests run, not skipped). `make up` applies the migration and `/readyz` is 200.
+- **In progress:** nothing.
+- **Next:** `internal/parse` (release-name parser) and its corpus. Store queries for `meta_titles` belong with the `internal/meta` task.
+- **Blockers:** none. Open question for the corpus: where the ≥ 500 real release names come from (e.g. a DMM hashlist sample once Phase 3 import exists, or a Prowlarr search dump).
 
 ### 2026-12-08: Phase 0 scaffolding
 - **Done:** Go skeleton (`cmd/tordex`: serve/migrate/healthcheck/version; `internal/config`; `internal/obs`), Dockerfile, compose, Makefile, `.env.example`, README. Checked on rootless Podman 5.8 + podman-compose 1.6:

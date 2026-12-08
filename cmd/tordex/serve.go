@@ -12,10 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tordex/tordex/internal/config"
 	"github.com/tordex/tordex/internal/obs"
+	"github.com/tordex/tordex/internal/store"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -32,17 +31,24 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// pgxpool connects lazily, so tordex starts even if Postgres is still
-	// coming up; /readyz reports when it becomes reachable.
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	db, err := store.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Error("cannot create database pool", "err", err)
 		return 1
 	}
-	defer pool.Close()
+	defer db.Close()
+
+	applied, err := migrateWithRetry(ctx, db, log)
+	if err != nil {
+		log.Error("database migration failed", "err", err)
+		return 1
+	}
+	for _, m := range applied {
+		log.Info("applied migration", "version", m.Version, "source", m.Source)
+	}
 
 	mux := http.NewServeMux()
-	obs.Register(mux, obs.NewRegistry(version), pool, version, log)
+	obs.Register(mux, obs.NewRegistry(version), db, version, log)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

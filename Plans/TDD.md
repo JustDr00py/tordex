@@ -107,9 +107,10 @@ Tordex implements the standard Stremio addon protocol, so two ways of using it a
 
 ## 5. Data model (Postgres 17)
 
+The authoritative schema is `internal/store/migrations/00001_init.sql`; this is a summary.
 ```sql
 torrents (
-  infohash     bytea PRIMARY KEY,            -- 20 bytes (v1); v2 later
+  infohash     bytea PRIMARY KEY,            -- 20 bytes (v1), CHECK enforced; v2 later
   name         text NOT NULL,
   size         bigint,
   files_known  boolean NOT NULL DEFAULT false,
@@ -124,14 +125,14 @@ files (
 )
 parsed (                                    -- result of parse.Parse(name); re-runnable
   infohash bytea PRIMARY KEY REFERENCES torrents ON DELETE CASCADE,
-  title text, year int, resolution text, quality text, codec text,
+  title text, year int, seasons int[], episodes int[], resolution text, quality text, codec text,
   hdr text[], audio text[], languages text[], grp text, parser_version int
 )
 matches (
   infohash bytea, file_idx int,              -- -1 = whole torrent (single-file movie)
-  imdb_id text NOT NULL, season int, episode int,
+  imdb_id text NOT NULL, season int, episode int,   -- NULL for movies
   confidence real NOT NULL, matcher_version int,
-  PRIMARY KEY (infohash, file_idx, imdb_id, season, episode)
+  UNIQUE NULLS NOT DISTINCT (infohash, file_idx, imdb_id, season, episode)
 )
 CREATE INDEX ON matches (imdb_id, season, episode) INCLUDE (infohash, file_idx, confidence);
 
@@ -139,11 +140,15 @@ meta_titles (imdb_id text PRIMARY KEY, kind text, title text, aliases text[], ye
              kitsu_id int, tmdb_id int, episodes jsonb, fetched_at timestamptz)
 debrid_cache (provider text, infohash bytea, cached boolean, checked_at timestamptz,
               PRIMARY KEY (provider, infohash))
-jobs (id bigserial PK, kind text, payload jsonb, run_at timestamptz, attempts int,
-      locked_until timestamptz, last_error text)
+jobs (id bigserial PK, kind text, payload jsonb, dedupe_key text, run_at timestamptz,
+      attempts int, max_attempts int, locked_until timestamptz, last_error text,
+      failed_at timestamptz, created_at timestamptz)
+CREATE UNIQUE INDEX ON jobs (kind, dedupe_key) WHERE dedupe_key IS NOT NULL AND failed_at IS NULL;
 source_state (source text PRIMARY KEY, cursor text, healthy boolean, last_ok timestamptz,
               fail_count int)
 ```
+**Job queue semantics (`internal/jobs`).** Workers claim with `FOR UPDATE SKIP LOCKED` and take a lease (`locked_until`, default 1 min) that a heartbeat renews every lease/3. A crashed worker's jobs become claimable when the lease runs out. Every claim counts as an attempt; writes after a claim are fenced on `attempts`, so a worker that lost its lease can't complete or fail the job's new run. Success deletes the row. Failure retries with backoff (10 s doubling, capped at 1 h, ±20% jitter) until `max_attempts` (default 5), then sets `failed_at`; `jobs.Permanent(err)` skips the retries. Jobs interrupted by shutdown are released without using an attempt. `dedupe_key` keeps at most one live job per key (e.g. one pending search per title).
+
 Parser and matcher versions are stored with each row, so improving the parser only needs `tordex reparse`, not a fresh scrape.
 
 ## 6. Ranking
@@ -233,3 +238,5 @@ Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, pe
 | 2026-12-08 | Optional Caddy reverse proxy (profile `proxy`) | Stremio needs HTTPS for addons that aren't on localhost |
 | 2026-12-08 | Go 1.27, Postgres 17, distroless static-debian13 | Newest stable images at scaffold time. Postgres 17 rather than 18 because 18 changed the data volume path |
 | 2026-12-08 | Lint = `gofmt -l` + `go vet` in the dev container; golangci-lint deferred | No extra image to pin; can be added in Phase 7 CI |
+| 2026-12-08 | `matches` uses `UNIQUE NULLS NOT DISTINCT` instead of a primary key | Movies have NULL season/episode, which a primary key can't hold; sentinel values like 0 would clash with season 0 (specials) |
+| 2026-12-08 | Job queue: leases + attempt fencing + `dedupe_key`; migrations run automatically at `serve` startup (retrying for 60 s while Postgres comes up) | Crash-safe without a separate broker; one search job per title on repeated misses; no separate migrate container needed |

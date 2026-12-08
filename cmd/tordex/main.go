@@ -23,9 +23,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	case "serve":
 		return serve(getenv, stderr)
 	case "migrate":
-		// Real migrations arrive with internal/store in Phase 1.
-		fmt.Fprintln(stdout, "migrate: no migrations yet")
-		return 0
+		return migrateCmd(getenv, stdout, stderr)
 	case "healthcheck":
 		return healthcheck(getenv, stderr)
 	case "version", "--version", "-v":
