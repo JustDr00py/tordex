@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 1 (Storage and core domain). Next: `internal/meta`.
+**Current phase:** 1 (Storage and core domain). Next: `internal/match`.
 
 ---
 
@@ -22,7 +22,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Job queue on Postgres (`SKIP LOCKED`), worker pool, retry/backoff, integration tests (`internal/jobs`; not started by `serve` yet because no job kinds exist; wire it in with the first handler, Phase 2/3)
 - [x] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime, plus daily-show air dates); ~39 µs/name
 - [~] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names). Harness done; 134 hand-written cases in common real-world naming styles. Still needs real names from a DMM hashlist or Prowlarr dump (Phase 3), then fix what they expose
-- [ ] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping
+- [x] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping (via the anime-kitsu addon; new `kitsu_titles` table, migration 00002)
 - [ ] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
 - [ ] `tordex reparse` command (rerun the parser and matcher when their versions change)
 
@@ -76,6 +76,13 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 1 metadata (`internal/meta`)
+- **Done:** `meta.Service` with `Get(ctx, imdbID, kind)` and `Kitsu(ctx, kitsuID)`. Results are cached in Postgres for 7 days (`meta_titles`, new `kitsu_titles`). If an expired entry can't be refreshed, the stale copy is returned with `Stale` set. TMDB alternative titles become aliases when `TORDEX_TMDB_API_KEY` is set; a failed TMDB call only loses the aliases. Helpers: `Names`, `Seasons`, `EpisodeOn` (for daily shows), `KitsuTitle.ToIMDb`. Store queries `Get/PutMetaTitle`, `Get/PutKitsuTitle`. Integration tests use a fake upstream; a one-off live check against Cinemeta and anime-kitsu passed (not committed: tests must not depend on the network).
+- **Upstream quirks found live (handled and covered by the fake):** Cinemeta's *movie* endpoint answers for series ids with wrong data (tt0903747 → "Mirror", 1975), so an unknown kind tries series first. The series endpoint returns null for movies. anime-kitsu returns 403 for Go's default User-Agent, so requests send `tordex/<version>`.
+- **Not verified live:** TMDB (no API key on the dev host).
+- **Next:** `internal/match` (torrent/file → imdb/season/episode + confidence), using `parse` and `meta`. Then `tordex reparse`.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 1 release-name parser
 - **Done:** `internal/parse` (`Parse(name) Result`, `Version = 1`, `IsCamQuality`). PTT-style detectors claim spans; the title ends at the earliest token. "Weak" words that also appear in titles (web, cam, ts, dv, hdr, language names, service tags) only count after a strong token (year/episode/resolution), or when written in capitals in a mixed-case name. Corpus harness `TestCorpus` reads `testdata/names.jsonl` and checks only the fields each line lists. Performance: patterns match an ASCII-lowercased copy (no `(?i)`), are anchored at word starts, and skip by a first-byte set computed from the regexp syntax tree (`pattern.go`): 334 → 39 µs/name.
