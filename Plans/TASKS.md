@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 4 is complete, and so is local title matching (the fix for slow DMM matching). Next: Phase 5 (DHT crawler).
+**Current phase:** 5 is complete. Next: Phase 6 (debrid).
 
 ---
 
@@ -50,13 +50,13 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Scheduler that refreshes seeds for recently requested torrents first: `scrape-seeds` every 30 min, up to 20k torrents. Torrents of titles requested in 7 days refresh after 6 h, other matched torrents after 7 days, never-scraped first. Tracker health goes to `source_state`
 
 ## Phase 5: DHT crawler
-- [ ] `internal/ingest/dht`: anacrolix/dht nodes, BEP 51 sampler that respects `interval`
-- [ ] Metadata fetch queue (concurrency + timeout limits)
-- [ ] Junk filter (video size, file types, file count, name parses)
-- [ ] Run the DHT crawler in its own container using `TORDEX_ROLES=dht`; check the published UDP port works with Podman
-- [ ] DHT metrics (samples/s, metadata success %, kept %)
+- [x] `internal/ingest/dht`: anacrolix/dht node (shared with metafetch), BEP 51 sampler that respects `interval`, frontier of 20k nodes, rate limit `TORDEX_DHT_QUERY_RATE`
+- [x] Metadata fetch queue (concurrency + timeout limits): 10k queue (overflow counted), `TORDEX_DHT_METADATA_CONCURRENCY` workers, 15 s timeout
+- [x] Junk filter (video size, file types, file count, name parses); also rejects tag-only names ("1080p", "S01E02")
+- [x] Run the DHT crawler in its own container using `TORDEX_ROLES=dht` (`make up-dht`); check the published UDP port works with Podman. **It doesn't** with rootless Podman, so DHT ports are no longer published (see TDD decision log)
+- [x] DHT metrics (samples/s, metadata success %, kept %): `tordex_dht_*` on the crawler's `/metrics` (127.0.0.1:7001)
 
-- [ ] Cache title searches (normalized title + year + kind → hits) before running unhinted matching at DHT volume: a live check took ~1.7 s per unhinted torrent
+- [x] Cache title searches (normalized title + year + kind → hits) before running unhinted matching at DHT volume: a live check took ~1.7 s per unhinted torrent. Done via `title_searches` and local title matching
 
 ## Phase 6: Debrid
 - [ ] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
@@ -78,6 +78,17 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 5 DHT crawler
+- **Done:**
+  - `internal/ingest/dht`. The crawler samples with BEP 51 through `dht.Server.Query("sample_infohashes")` at a configurable rate, respecting each node's `interval` and growing a 20k-node frontier from the returned nodes. Hashes go through an in-memory seen set (two generations of 500k) and a check against the database, then into a bounded queue feeding metadata workers. `Keep` is the junk filter. Kept torrents are stored with source `dht`, and `parse-pending` is scheduled so that local title matching finds them.
+  - `metafetch` returns name + files and exposes its IPv4 DHT server; the crawler shares the process's single torrent client and DHT node.
+  - Metrics `tordex_dht_*`: queries by result, samples, known, queue dropped, metadata by result, rejected by reason, kept, frontier, routing table, queue length.
+  - Compose service `tordex-dht` (profile `dht`, `make up-dht`), with metrics on 127.0.0.1:7001. Both containers declare `tmpfs: /tmp` because Docker doesn't add one for read-only containers the way Podman does.
+- **Podman finding:** a published UDP port breaks the DHT under rootless Podman. I measured 0 routing-table nodes with the port published, against 114 nodes and 7,627 samples in 45 s without it, so DHT ports are no longer published. This also affected the main container's file-list fetcher, which until now only found peers through trackers.
+- **Live, 5 min (default limits):** 49,895 samples from 2,524 BEP 51 answers. 2,747 hashes were already in the database. Metadata fetches succeeded about 5% of the time (60 of 1,253), and the filter kept 40 of those 60, about 480 torrents/h. The queue stayed full: 33,838 new hashes were dropped while metadata workers were the bottleneck.
+- **Known gaps:** adult torrents pass the video filter (they rarely match a title, but they take up space), so a keyword filter could follow. Metadata success is low because many sampled swarms are dead or unreachable from behind NAT.
+- **Next:** Phase 6, debrid.
 
 ### 2026-12-08: Local title matching (fix for slow DMM matching)
 - **Decision (user):** match locally instead of one Cinemeta search per torrent.

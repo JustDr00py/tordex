@@ -68,3 +68,27 @@ func (s *Store) TitleCandidates(ctx context.Context, names []string, v int, minS
 	}
 	return out, nil
 }
+
+// KnownInfoHashes returns which of hs are already stored.
+func (s *Store) KnownInfoHashes(ctx context.Context, hs [][20]byte) (map[[20]byte]bool, error) {
+	raw := make([][]byte, len(hs))
+	for i := range hs {
+		raw[i] = hs[i][:]
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT infohash FROM torrents WHERE infohash = ANY($1)`, raw)
+	if err != nil {
+		return nil, fmt.Errorf("known infohashes: %w", err)
+	}
+	defer rows.Close()
+	out := map[[20]byte]bool{}
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		if h, err := infoHashFromBytes(b); err == nil {
+			out[h] = true
+		}
+	}
+	return out, rows.Err()
+}

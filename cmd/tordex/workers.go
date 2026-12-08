@@ -43,7 +43,7 @@ func fetchFiles(ctx context.Context, db *store.Store, mf *metafetch.Fetcher, mat
 	for range concurrency {
 		wg.Go(func() {
 			for n := range work {
-				files, err := mf.Fetch(ctx, n.InfoHash)
+				md, err := mf.Fetch(ctx, n.InfoHash)
 				if ctx.Err() != nil {
 					return
 				}
@@ -55,7 +55,7 @@ func fetchFiles(ctx context.Context, db *store.Store, mf *metafetch.Fetcher, mat
 					continue
 				}
 				got.Add(1)
-				if err := db.SetFiles(ctx, n.InfoHash, files); err != nil {
+				if err := db.SetFiles(ctx, n.InfoHash, md.Files); err != nil {
 					log.Warn("store file list", "infohash", n.InfoHash.String(), "err", err)
 					continue
 				}

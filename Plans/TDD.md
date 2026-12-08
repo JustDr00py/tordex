@@ -161,9 +161,9 @@ Default sort: cached-on-debrid first (if a debrid service is configured), then r
 **DMM hashlists.** Periodic import (every 6 h, and `tordex import dmm`) of the public hashlists repo (github.com/debridmediamanager/hashlists): about 16k pages named `<uuid>.html`. Each page's iframe URL fragment holds the list as lz-string (`compressToEncodedURIComponent`) text, or `id=<uuid>` when the list is stored as `lists/<uuid>.txt`. A decoded list is `{"title", "torrents": [{"filename", "hash", "bytes"}]}`; older lists are just the array. **Entries carry no IMDb id** (the title is whatever the sharer typed), so DMM torrents are stored first and matched by name later by the match backlog job, like DHT torrents. Progress is kept per page (name + git blob sha) in `dmm_lists`, not as a cursor, because page names are random UUIDs. Health is recorded in `source_state`.
 
 **DHT crawler.**
-- Join the mainline DHT with K random node IDs (default 8). Every listening port is **UDP**, so the container must publish it (`TORDEX_DHT_PORT`, default 6881/udp).
-- BEP 51: walk the routing table and call `sample_infohashes`, following the `interval` the node returns.
-- New infohashes → bounded queue → BEP 9 metadata fetch (concurrency limit, default 64; timeout 15 s).
+- One DHT node per process, shared with the BEP 9 metadata fetcher (one torrent client). Active BEP 51 sampling gets its coverage from walking the network, not from holding many node IDs. The DHT port is **not published**: all traffic is outbound, and with rootless Podman a published UDP port breaks the DHT (see the decision log). The crawler runs in its own container (`TORDEX_ROLES=dht`, `make up-dht`).
+- BEP 51: walk the routing table and call `sample_infohashes` with a random target, at `TORDEX_DHT_QUERY_RATE` per second (default 20). Each node is asked again only after the `interval` it returns (clamped to 1 min–6 h); nodes without BEP 51 are retried after 6 h, and silent ones are dropped. The returned nodes grow a frontier of up to 20k nodes.
+- New infohashes (not recently seen, not in the database) → bounded queue (10k; overflow is dropped and counted) → BEP 9 metadata fetch (concurrency limit, default 64; timeout 15 s). Kept torrents are stored with source `dht`, then parsed by `parse-pending` and matched locally when their title is searched.
 - **Junk filter before saving:** keep torrents with a video file ≥ 100 MB (or ≥ 50 MB for episodes); skip torrents that are mostly .exe/.zip/.iso; skip names the parser can't extract a title from; reject torrents with more than 2,000 files.
 - Rate limits are set via env; expect over 90% of what's found to be dropped.
 
@@ -198,9 +198,9 @@ Works with `podman compose` (no `network_mode: host` required; DHT works over th
 | `TORDEX_ROLES` | `api,ingest,dht,seeds,debrid` | Which workers this process runs |
 | `TORDEX_PROWLARR_URL` / `TORDEX_PROWLARR_API_KEY` | (empty = off) | Torznab source |
 | `TORDEX_DMM_ENABLED` | `true` | DMM hashlist import |
-| `TORDEX_DHT_PORT` | `6881` | DHT (UDP) and peer (TCP + UDP) port |
+| `TORDEX_DHT_PORT` | `6881` | DHT and peer port inside the container (not published) |
 | `TORDEX_FILE_FETCH` | `true` | Fetch season-pack file lists from peers (BEP 9, metadata only) |
-| `TORDEX_DHT_NODES` / `TORDEX_DHT_METADATA_CONCURRENCY` | `8` / `64` | Crawler size |
+| `TORDEX_DHT_QUERY_RATE` / `TORDEX_DHT_METADATA_CONCURRENCY` | `20` / `64` | Crawler rate limits (sample queries/s, parallel metadata fetches) |
 | `TORDEX_TRACKERS` | built-in list | Trackers for scraping and magnet sources |
 | `TORDEX_TMDB_API_KEY` | (empty) | Optional metadata enrichment |
 | `TORDEX_WAIT_FOR_MISS_MS` | `0` | Optional wait on first-ever miss |
@@ -252,3 +252,5 @@ Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, pe
 | 2026-12-08 | Cinemeta title searches cached in Postgres for 7 days (`title_searches`, empty results included); all metadata calls spaced to ≤ 10/s | Unhinted matching at bulk volume would otherwise search once per torrent and flood a free public service |
 | 2026-12-08 | BEP 9 file lists fetched only for season packs (season without episode), requested seasons first; metadata-only client (no storage, no DHT announce, no upload) | Packs are the only matches unusable without files; fetching every DMM torrent would be millions of swarm lookups for no gain |
 | 2026-12-08 | Local title matching: parse every torrent offline; on a title search, find its torrents by trigram similarity on `parsed.title_norm` and score them against that title only. Searches always run (local first, then Torznab if configured); per-torrent Cinemeta matching stays as a slow background pass | Measured about 95 torrents/min with per-torrent Cinemeta matching against 568k+ DMM torrents. Local matching handles a title's hundreds of torrents in one job with one cached metadata fetch (user decision) |
+| 2026-12-08 | One DHT node per process (shared with the metadata fetcher) instead of K node IDs; `TORDEX_DHT_NODES` replaced by `TORDEX_DHT_QUERY_RATE` | BEP 51 sampling gets coverage by walking the network; K nodes would need K sockets and ports for no sampling benefit |
+| 2026-12-08 | DHT/peer ports are not published in compose | Measured with rootless Podman (netavark + rootlessport): a published UDP port gives 0 routing-table nodes, because replies arrive with the proxy's source address. Unpublished (outbound through NAT): 114 nodes and 7.6k samples in 45 s. Inbound connections aren't needed for sampling or metadata fetching |

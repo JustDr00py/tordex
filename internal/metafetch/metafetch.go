@@ -15,11 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/anacrolix/dht/v2"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
@@ -84,12 +86,39 @@ func (f *Fetcher) Close() {
 	os.RemoveAll(f.tmp)
 }
 
-// Fetch returns the torrent's file list.
-func (f *Fetcher) Fetch(ctx context.Context, h store.InfoHash) ([]store.File, error) {
+// Metadata is what a fetch returns.
+type Metadata struct {
+	Name  string
+	Files []store.File
+}
+
+// DHT returns the client's IPv4 DHT server (nil if DHT is off), for the
+// crawler to share: one node, one UDP port. The client also runs an IPv6
+// server, which is useless where there is no IPv6 route (most containers).
+func (f *Fetcher) DHT() *dht.Server {
+	var any *dht.Server
+	for _, s := range f.cl.DhtServers() {
+		w, ok := s.(torrent.AnacrolixDhtServerWrapper)
+		if !ok {
+			continue
+		}
+		if a, ok := w.Server.Addr().(*net.UDPAddr); ok && a.IP.To4() != nil {
+			return w.Server
+		}
+		if any == nil {
+			any = w.Server
+		}
+	}
+	return any
+}
+
+// Fetch returns the torrent's name and file list. It gives up after
+// Timeout, or earlier if ctx ends.
+func (f *Fetcher) Fetch(ctx context.Context, h store.InfoHash) (Metadata, error) {
 	return f.fetch(ctx, h, nil)
 }
 
-func (f *Fetcher) fetch(ctx context.Context, h store.InfoHash, peers []torrent.PeerInfo) ([]store.File, error) {
+func (f *Fetcher) fetch(ctx context.Context, h store.InfoHash, peers []torrent.PeerInfo) (Metadata, error) {
 	t, _ := f.cl.AddTorrentOpt(torrent.AddTorrentOpts{
 		InfoHash:             metainfo.Hash(h),
 		Storage:              noStorage{},
@@ -109,11 +138,19 @@ func (f *Fetcher) fetch(ctx context.Context, h store.InfoHash, peers []torrent.P
 	select {
 	case <-t.GotInfo():
 	case <-timer.C:
-		return nil, ErrTimeout
+		return Metadata{}, ErrTimeout
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return Metadata{}, ErrTimeout
+		}
+		return Metadata{}, ctx.Err()
 	}
-	return Files(t.Info())
+	info := t.Info()
+	files, err := Files(info)
+	if err != nil {
+		return Metadata{}, err
+	}
+	return Metadata{Name: info.BestName(), Files: files}, nil
 }
 
 // Files converts an info dictionary to stored file rows. Indexes count

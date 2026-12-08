@@ -97,12 +97,15 @@ func TestFetchFromPeer(t *testing.T) {
 	f.Timeout = 10 * time.Second
 	port := seeder.LocalPort()
 	peer := torrent.PeerInfo{Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}, Trusted: true}
-	files, err := f.fetch(context.Background(), store.InfoHash(h), []torrent.PeerInfo{peer})
+	md, err := f.fetch(context.Background(), store.InfoHash(h), []torrent.PeerInfo{peer})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 3 || files[1].Idx != 2 {
-		t.Errorf("fetched files = %+v", files)
+	if md.Name != "Show.S02.1080p.WEB-DL-GRP" || len(md.Files) != 3 || md.Files[1].Idx != 2 {
+		t.Errorf("fetched = %+v", md)
+	}
+	if f.DHT() != nil {
+		t.Error("DHT server present with NoDHT")
 	}
 	// Nothing may be written: metadata only.
 	if ents, _ := os.ReadDir(f.tmp); len(ents) != 0 {

@@ -54,7 +54,7 @@ type Config struct {
 
 	DHTPort                int  // also the metadata fetcher's peer port (TCP + UDP)
 	FileFetch              bool // TORDEX_FILE_FETCH: fetch file lists of season packs (BEP 9)
-	DHTNodes               int
+	DHTQueryRate           int  // sample_infohashes queries per second
 	DHTMetadataConcurrency int
 
 	Trackers      []string
@@ -108,7 +108,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		DMMEnabled:             l.boolean("TORDEX_DMM_ENABLED", true),
 		DHTPort:                l.integer("TORDEX_DHT_PORT", 6881, 1, 65535),
 		FileFetch:              l.boolean("TORDEX_FILE_FETCH", true),
-		DHTNodes:               l.integer("TORDEX_DHT_NODES", 8, 1, 256),
+		DHTQueryRate:           l.integer("TORDEX_DHT_QUERY_RATE", 20, 1, 1000),
 		DHTMetadataConcurrency: l.integer("TORDEX_DHT_METADATA_CONCURRENCY", 64, 1, 4096),
 		TMDBAPIKey:             l.str("TORDEX_TMDB_API_KEY", ""),
 		AddonPassword:          l.str("TORDEX_ADDON_PASSWORD", ""),

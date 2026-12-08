@@ -8,7 +8,7 @@ COMPOSE ?= $(shell \
 
 DEV := $(COMPOSE) --profile dev run --rm dev
 
-.PHONY: help build up down logs ps tidy fmt lint test test-integration ci
+.PHONY: help build up up-dht down logs ps tidy fmt lint test test-integration ci
 
 help: ## show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -21,6 +21,9 @@ up: build ## (re)build and start postgres + tordex in the background
 	# podman-compose keeps a running container on its old image even after a
 	# rebuild, so recreate tordex explicitly (postgres is left alone).
 	$(COMPOSE) up -d --no-deps --force-recreate tordex
+
+up-dht: up ## also start the DHT crawler container
+	$(COMPOSE) --profile dht up -d --no-deps --force-recreate tordex-dht
 
 down: ## stop the stack (keeps volumes)
 	$(COMPOSE) down

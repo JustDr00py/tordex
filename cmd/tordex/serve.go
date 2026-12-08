@@ -15,6 +15,7 @@ import (
 
 	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
+	dhtcrawl "github.com/tordex/tordex/internal/ingest/dht"
 	"github.com/tordex/tordex/internal/ingest/dmm"
 	"github.com/tordex/tordex/internal/ingest/torznab"
 	"github.com/tordex/tordex/internal/jobs"
@@ -67,14 +68,21 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	if cfg.DMMEnabled {
 		dmmImp = dmm.New(db, version, log)
 	}
+	// One torrent client (and DHT node, on TORDEX_DHT_PORT) per process,
+	// shared by the file-list job and the DHT crawler.
 	var mf *metafetch.Fetcher
-	if cfg.Has(config.RoleIngest) && cfg.FileFetch {
+	fileFetch := cfg.Has(config.RoleIngest) && cfg.FileFetch
+	if fileFetch || cfg.Has(config.RoleDHT) {
 		if mf, err = metafetch.New(cfg.DHTPort, cfg.Trackers, log); err != nil {
-			log.Error("cannot start the metadata fetcher; file lists won't be fetched", "err", err)
+			log.Error("cannot start the torrent client; no file lists or DHT crawling", "err", err)
 			mf = nil
 		} else {
 			defer mf.Close()
 		}
+	}
+	var fetchJob *metafetch.Fetcher
+	if fileFetch {
+		fetchJob = mf
 	}
 	var seeds *trackerscrape.Refresher
 	if cfg.Has(config.RoleSeeds) {
@@ -87,7 +95,7 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		seeds = &trackerscrape.Refresher{Store: db, Trackers: trackers, Log: log,
 			HotAge: trackerscrape.DefaultHotAge, ColdAge: trackerscrape.DefaultColdAge, MaxRun: trackerscrape.DefaultMaxRun}
 	}
-	handlers := jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, mf, seeds, log)
+	handlers := jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, fetchJob, seeds, log)
 	if !cfg.Has(config.RoleIngest) {
 		// Run only this process's own roles' jobs; ingest jobs wait for an
 		// ingest process.
@@ -119,7 +127,7 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		workers.Go(func() {
 			every(ctx, queue, runner.Wake, time.Hour, jobs.NewJob{Kind: JobMatchPending, DedupeKey: "all"}, log)
 		})
-		if mf != nil {
+		if fetchJob != nil {
 			workers.Go(func() {
 				every(ctx, queue, runner.Wake, 15*time.Minute, jobs.NewJob{Kind: JobFetchFiles, DedupeKey: "all"}, log)
 			})
@@ -145,8 +153,24 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	// when the HTTP server failed on its own).
 	defer func() { stop(); workers.Wait() }()
 
+	reg := obs.NewRegistry(version)
+	if cfg.Has(config.RoleDHT) && mf != nil && mf.DHT() != nil {
+		crawler := &dhtcrawl.Crawler{DHT: mf.DHT(), Fetcher: mf, Store: db, Log: log,
+			QueryRate: cfg.DHTQueryRate, MetadataConcurrency: cfg.DHTMetadataConcurrency,
+			Metrics: dhtcrawl.NewMetrics(reg)}
+		workers.Go(func() {
+			log.Info("dht crawler started", "query_rate", cfg.DHTQueryRate, "metadata_concurrency", cfg.DHTMetadataConcurrency)
+			_ = crawler.Run(ctx)
+		})
+		// Stored torrents need parsing before title searches find them; an
+		// ingest process (this one or another) runs the job.
+		workers.Go(func() {
+			every(ctx, queue, func() {}, 15*time.Minute, jobs.NewJob{Kind: JobParsePending, DedupeKey: "all"}, log)
+		})
+	}
+
 	mux := http.NewServeMux()
-	obs.Register(mux, obs.NewRegistry(version), db, version, log)
+	obs.Register(mux, reg, db, version, log)
 	if cfg.Has(config.RoleAPI) {
 		(&addon.Server{
 			PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log,

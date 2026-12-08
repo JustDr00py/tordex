@@ -43,7 +43,7 @@ func TestLoadDefaults(t *testing.T) {
 			t.Errorf("role %s should be on by default", r)
 		}
 	}
-	if !c.DMMEnabled || c.DHTPort != 6881 || c.DHTNodes != 8 || c.DHTMetadataConcurrency != 64 {
+	if !c.DMMEnabled || c.DHTPort != 6881 || c.DHTQueryRate != 20 || c.DHTMetadataConcurrency != 64 {
 		t.Errorf("unexpected defaults: %+v", c)
 	}
 	if len(c.Trackers) != len(DefaultTrackers) {

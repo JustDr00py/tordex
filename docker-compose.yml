@@ -36,7 +36,8 @@ services:
       TORDEX_HTTP_ADDR: ":7000"
       TORDEX_PUBLIC_URL: ${TORDEX_PUBLIC_URL:-http://127.0.0.1:7000}
       TORDEX_DATABASE_URL: postgres://${POSTGRES_USER:-tordex}:${POSTGRES_PASSWORD:-tordex}@postgres:5432/${POSTGRES_DB:-tordex}?sslmode=disable
-      TORDEX_ROLES: ${TORDEX_ROLES:-api,ingest,dht,seeds,debrid}
+      # The DHT crawler runs in its own container (tordex-dht below).
+      TORDEX_ROLES: ${TORDEX_ROLES:-api,ingest,seeds,debrid}
       TORDEX_PROWLARR_URL: ${TORDEX_PROWLARR_URL:-}
       TORDEX_PROWLARR_API_KEY: ${TORDEX_PROWLARR_API_KEY:-}
       TORDEX_DMM_ENABLED: ${TORDEX_DMM_ENABLED:-true}
@@ -47,10 +48,13 @@ services:
       TORDEX_LOG_LEVEL: ${TORDEX_LOG_LEVEL:-info}
     ports:
       - "${TORDEX_HTTP_PORT:-7000}:7000/tcp"
-      # DHT and peer connections (metadata fetch): container and host port
-      # must match so peers can reach us. UDP = DHT + uTP, TCP = peers.
-      - "${TORDEX_DHT_PORT:-6881}:${TORDEX_DHT_PORT:-6881}/udp"
-      - "${TORDEX_DHT_PORT:-6881}:${TORDEX_DHT_PORT:-6881}/tcp"
+      # The DHT / peer port (TORDEX_DHT_PORT) is deliberately NOT published:
+      # everything Tordex does over it is outbound (DHT queries, connecting to
+      # peers for metadata), which works through the container's NAT. With
+      # rootless Podman a published UDP port breaks the DHT entirely: replies
+      # arrive through rootlessport with the wrong source address and are
+      # dropped (measured: 0 routing-table nodes published vs 114 nodes and
+      # 7.6k samples in 45 s unpublished). See TDD decision log.
     healthcheck:
       test: ["CMD", "/tordex", "healthcheck"]
       interval: 15s
@@ -58,6 +62,44 @@ services:
       retries: 3
       start_period: 5s
     read_only: true
+    tmpfs:
+      - /tmp # torrent client scratch dir (metadata only; nothing large)
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  # Optional DHT crawler (BEP 51 sampling + BEP 9 metadata), in its own
+  # container so its traffic and memory don't affect the addon. Enable with
+  # COMPOSE_PROFILES=dht (or `make up-dht`). Outbound only, like the main
+  # container's torrent client.
+  tordex-dht:
+    profiles: ["dht"]
+    image: localhost/tordex:${TORDEX_VERSION:-dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TORDEX_HTTP_ADDR: ":7000"
+      TORDEX_PUBLIC_URL: ${TORDEX_PUBLIC_URL:-http://127.0.0.1:7000}
+      TORDEX_DATABASE_URL: postgres://${POSTGRES_USER:-tordex}:${POSTGRES_PASSWORD:-tordex}@postgres:5432/${POSTGRES_DB:-tordex}?sslmode=disable
+      TORDEX_ROLES: dht
+      TORDEX_DHT_PORT: ${TORDEX_DHT_CRAWLER_PORT:-6882}
+      TORDEX_DHT_QUERY_RATE: ${TORDEX_DHT_QUERY_RATE:-20}
+      TORDEX_DHT_METADATA_CONCURRENCY: ${TORDEX_DHT_METADATA_CONCURRENCY:-64}
+      TORDEX_LOG_LEVEL: ${TORDEX_LOG_LEVEL:-info}
+    ports:
+      # DHT port not published, for the same reason as above.
+      # Metrics (tordex_dht_*) on the host's loopback only.
+      - "127.0.0.1:${TORDEX_DHT_METRICS_PORT:-7001}:7000/tcp"
+    healthcheck:
+      test: ["CMD", "/tordex", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    read_only: true
+    tmpfs:
+      - /tmp
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
