@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 1 (Storage and core domain). Next: `internal/match`.
+**Current phase:** 1 (Storage and core domain). Next: `tordex reparse`.
 
 ---
 
@@ -23,7 +23,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime, plus daily-show air dates); ~39 µs/name
 - [~] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names). Harness done; 134 hand-written cases in common real-world naming styles. Still needs real names from a DMM hashlist or Prowlarr dump (Phase 3), then fix what they expose
 - [x] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping (via the anime-kitsu addon; new `kitsu_titles` table, migration 00002)
-- [ ] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
+- [x] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
 - [ ] `tordex reparse` command (rerun the parser and matcher when their versions change)
 
 ## Phase 2: Stremio addon (serving)
@@ -56,6 +56,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [ ] Run the DHT crawler in its own container using `TORDEX_ROLES=dht`; check the published UDP port works with Podman
 - [ ] DHT metrics (samples/s, metadata success %, kept %)
 
+- [ ] Cache title searches (normalized title + year + kind → hits) before running unhinted matching at DHT volume: a live check took ~1.7 s per unhinted torrent
+
 ## Phase 6: Debrid
 - [ ] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
 - [ ] Background batched cache checks → `debrid_cache` with TTLs
@@ -76,6 +78,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 1 matcher (`internal/match`)
+- **Done:** `match.Score(Input, *meta.Title) []store.Match` is pure scoring. It handles movies (files unknown, a single file, extras where the largest file wins, collections where the file named for the movie wins), episodes, multi-episode files, season packs with files (season from the file name, its folder, or the torrent name), packs without files (whole-season rows with episode NULL), "Complete" packs, anime absolute numbers (counted through regular seasons), and daily shows by air date. Confidence = title similarity (Levenshtein on normalized names and aliases, also compared without spaces; a country/year suffix scores 0.9) × year factor (wrong year 0.25, which drops remakes even when hinted). Episodes Cinemeta doesn't list yet get ×0.7. `match.Service.MatchTorrent(ctx, hash, hint)` parses, saves `parsed`, uses the hinted title or the top 3 Cinemeta search hits ranked by name and year (`meta.Service.Search`, new), then replaces the torrent's matches. 22 table cases + a DB integration test. One-off live check: 6/6 real names matched correctly.
+- **Notes:** `match.ToStore` converts a parse result to its `store.Parsed` row. Hints aren't stored. `reparse` can reuse the IMDb id of a torrent's existing match as its hint.
+- **Next:** `tordex reparse` (rows with an older `parse.Version`/`match.Version`; run as jobs or a batch loop), which closes Phase 1 apart from the real-name corpus.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 1 metadata (`internal/meta`)
 - **Done:** `meta.Service` with `Get(ctx, imdbID, kind)` and `Kitsu(ctx, kitsuID)`. Results are cached in Postgres for 7 days (`meta_titles`, new `kitsu_titles`). If an expired entry can't be refreshed, the stale copy is returned with `Stale` set. TMDB alternative titles become aliases when `TORDEX_TMDB_API_KEY` is set; a failed TMDB call only loses the aliases. Helpers: `Names`, `Seasons`, `EpisodeOn` (for daily shows), `KitsuTitle.ToIMDb`. Store queries `Get/PutMetaTitle`, `Get/PutKitsuTitle`. Integration tests use a fake upstream; a one-off live check against Cinemeta and anime-kitsu passed (not committed: tests must not depend on the network).
