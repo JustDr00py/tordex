@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 2 is done apart from miss handling, which needs the Phase 3 search handler. Next: Phase 3 (Torznab + DMM ingest).
+**Current phase:** 3 (ingest). Torznab search is done; next: popular-title refresh job, then the DMM hashlist importer.
 
 ---
 
@@ -31,7 +31,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Config encode/decode (base64url JSON, short keys, strict decoding), plus a minimal config page that produces the install URL (`/configure`, `/{cfg}/configure` prefilled; built client-side, no external assets, strict CSP)
 - [x] `/{cfg}/stream/{movie|series}/{id}.json` reading from the DB only, with an in-process cache (10 min, empty answers 1 min; `kitsu:` ids mapped from cached `kitsu_titles` only)
 - [x] `internal/rank`: sorting, filtering, duplicate removal (stream titles are built in `addon.BuildStreams`)
-- [~] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`. Misses enqueue a deduplicated `search` job, but `SearchEnabled` stays false in `serve` until the Torznab handler exists (Phase 3). Not done yet: stale-result refresh and `WAIT_FOR_MISS`
+- [x] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`. A `searches` table records each search; a title is searched again after 24 h, or 6 h if the last search matched nothing. On a title's first-ever request the handler can wait up to `WAIT_FOR_MISS` for the job (polls `jobs.Pending`). Enabled when `TORDEX_PROWLARR_URL` is set
 - [x] Stream object format per TDD §3.3 (Torrentio-style `name`/`description`, `behaviorHints.filename`, `videoSize`, `bingeGroup`, tracker `sources`) + golden-file tests (`internal/addon/testdata/streams.golden.json`, `go test ./internal/addon -update`)
 - [x] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true` (`configurationRequired` when a password is set)
 - [x] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams). Other providers are accepted in the config but return P2P streams until the Phase 6 play endpoint
@@ -39,8 +39,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Benchmark: p95 < 50 ms with 100k fixture torrents. Measured p95 5.2 ms sequential and 7.3 ms at concurrency 8, response cache off (`TORDEX_BENCH=1 make test-integration`, `internal/addon/bench_integration_test.go`)
 
 ## Phase 3: Ingest v1 (Torznab + DMM)
-- [ ] `internal/ingest/torznab`: Prowlarr search by imdbid/season/ep, parse results, upsert
-- [ ] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
+- [x] `internal/ingest/torznab`: Prowlarr search by imdbid + season (one search per season also finds packs and episodes), parse results, upsert, match with the IMDb id as hint
+- [x] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
 - [ ] Background job that refreshes popular titles
 - [ ] `internal/ingest/dmm`: hashlist importer (scheduled + `tordex import dmm`), cursor in `source_state`
 - [ ] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase
@@ -78,6 +78,13 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 3 Torznab search
+- **Done:** `internal/ingest/torznab`. It lists Prowlarr's enabled torrent indexers (cached 1 h) and reads each one's `t=caps`, then queries every indexer that supports IMDb search in parallel: `t=movie`, or `t=tvsearch&season=N`. Infohash comes from the `infohash` attr, else from a hex or base32 magnet link. Items that only have a `.torrent` link are skipped. Each indexer gets an 8 s timeout, at most one request per 2 s, and a breaker that opens for 10 min after 5 failures. Health goes to `source_state`; the API key is redacted from errors. `Ingest` upserts with source `torznab:prowlarr/<indexer>`, stores seeders and matches each result using the IMDb id as hint. The `search` job handler is wired into `serve` when `TORDEX_PROWLARR_URL` is set, which also turns on the addon's miss handling (stale refresh + `WAIT_FOR_MISS`, see Phase 2).
+- **Checked against Prowlarr source:** both `/{id}/api` and `/api/v1/indexer/{id}/newznab` work; `imdbid` accepts the `tt` prefix; errors come back as a root `<error>` element. A test caught that the first version read those errors as "no results". The JSON format of the `protocol` enum isn't documented, so both `"torrent"` and `2` are accepted.
+- **Not verified:** no live Prowlarr was available. Tests use a fake server built from Prowlarr's source.
+- **Next:** popular-title refresh job, DMM hashlist importer, BEP 9 file lists.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 2 latency benchmark
 - **Done:** opt-in benchmark seeding 100k torrents with SQL (5,000 titles of movies + series episodes, plus a "hot" title with 2,000 matches). It drives real HTTP requests with the response cache off and logs p50/p95/p99 per request kind. Final: movie p95 2.9 ms, episode p95 1.5 ms, hot p95 6.6 ms; overall p95 5.2 ms (c=1) and 7.3 ms (c=8).

@@ -15,7 +15,9 @@ import (
 
 	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
+	"github.com/tordex/tordex/internal/ingest/torznab"
 	"github.com/tordex/tordex/internal/jobs"
+	"github.com/tordex/tordex/internal/match"
 	"github.com/tordex/tordex/internal/meta"
 	"github.com/tordex/tordex/internal/obs"
 	"github.com/tordex/tordex/internal/store"
@@ -53,7 +55,12 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 
 	queue := jobs.NewQueue(db.Pool)
 	metaSvc := meta.New(db, cfg.TMDBAPIKey, version, log)
-	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(metaSvc), Log: log}
+	matcher := &match.Service{Store: db, Titles: metaSvc, Log: log}
+	var tz *torznab.Client
+	if cfg.ProwlarrURL != "" {
+		tz = torznab.New(cfg.ProwlarrURL, cfg.ProwlarrAPIKey, db, log)
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, metaSvc, matcher, tz, log), Log: log}
 	var workers sync.WaitGroup
 	if cfg.Has(config.RoleIngest) {
 		workers.Go(func() {
@@ -72,8 +79,7 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		(&addon.Server{
 			PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log,
 			Store: db, Trackers: cfg.Trackers, Jobs: queue, Wake: runner.Wake,
-			// Searches need the Torznab job handler from Phase 3.
-			SearchEnabled: false,
+			SearchEnabled: tz != nil, WaitForMiss: cfg.WaitForMiss,
 		}).Register(mux)
 	}
 

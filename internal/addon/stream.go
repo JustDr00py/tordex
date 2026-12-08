@@ -33,14 +33,29 @@ const (
 
 // SearchPayload is the payload of a JobSearch job.
 type SearchPayload struct {
-	IMDbID  string `json:"imdb_id"`
-	Season  *int   `json:"season,omitempty"`
-	Episode *int   `json:"episode,omitempty"`
+	IMDbID string `json:"imdb_id"`
+	Season *int   `json:"season,omitempty"` // nil = movie
 }
 
 // Enqueuer is the part of jobs.Queue the addon uses.
 type Enqueuer interface {
 	Enqueue(ctx context.Context, j jobs.NewJob) (int64, bool, error)
+	Pending(ctx context.Context, id int64) (bool, error)
+}
+
+// How long a search's results count as fresh (TDD §3.1 step 6).
+const (
+	SearchTTL      = 24 * time.Hour
+	EmptySearchTTL = 6 * time.Hour // the last search found nothing
+)
+
+// SearchKey identifies a search: a movie, or one season of a series (a
+// season search also finds the season's packs and episodes).
+func SearchKey(imdbID string, season *int) string {
+	if season == nil {
+		return imdbID
+	}
+	return fmt.Sprintf("%s:%d", imdbID, *season)
 }
 
 // Stream is a Stremio stream object (TDD §3.3).
@@ -149,9 +164,18 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		s.fail(w, "stream query", err)
 		return
 	}
-	ranked := rank.Rank(cands, rank.Options{Resolutions: cfg.Res, ShowCam: cfg.ShowCam, Sort: cfg.Sort, Langs: cfg.Langs, Max: cfg.Max})
-	if len(ranked) == 0 {
-		s.enqueueSearch(ctx, req)
+	opts := rank.Options{Resolutions: cfg.Res, ShowCam: cfg.ShowCam, Sort: cfg.Sort, Langs: cfg.Langs, Max: cfg.Max}
+	ranked := rank.Rank(cands, opts)
+	if jobID, firstEver := s.maybeSearch(ctx, req); firstEver && len(ranked) == 0 && jobID > 0 && s.WaitForMiss > 0 {
+		// First request ever for this title: optionally give the search a
+		// moment so the user gets streams now instead of on a retry.
+		if s.waitForJob(ctx, jobID) {
+			if cands, err = s.Store.StreamCandidates(ctx, req.imdbID, req.season, req.episode, candidateLimit); err != nil {
+				s.fail(w, "stream query", err)
+				return
+			}
+			ranked = rank.Rank(cands, opts)
+		}
 	}
 	s.respond(w, key, BuildStreams(ranked, s.Trackers))
 }
@@ -182,27 +206,72 @@ func (s *Server) resolveKitsu(ctx context.Context, req *request) (bool, error) {
 	return true, nil
 }
 
-func (s *Server) enqueueSearch(ctx context.Context, req request) {
+// maybeSearch queues a search when the title was never searched or its
+// last search is stale. It returns the job id (0 if none was queued now) and
+// whether the title had never been searched.
+func (s *Server) maybeSearch(ctx context.Context, req request) (jobID int64, firstEver bool) {
 	if !s.SearchEnabled {
-		return
+		return 0, false
 	}
-	key := req.imdbID
-	if req.season != nil {
-		key += fmt.Sprintf(":%d:%d", *req.season, *req.episode)
+	key := SearchKey(req.imdbID, req.season)
+	last, err := s.Store.GetSearch(ctx, key)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		firstEver = true
+	case err != nil:
+		s.Log.Warn("search lookup failed", "err", err)
+		return 0, false
+	default:
+		ttl := SearchTTL
+		if last.Results == 0 {
+			ttl = EmptySearchTTL
+		}
+		if time.Since(last.SearchedAt) < ttl {
+			return 0, false
+		}
 	}
-	s.enqueue(ctx, jobs.NewJob{Kind: JobSearch, DedupeKey: key,
-		Payload: SearchPayload{IMDbID: req.imdbID, Season: req.season, Episode: req.episode}})
+	jobID = s.enqueue(ctx, jobs.NewJob{Kind: JobSearch, DedupeKey: key,
+		Payload: SearchPayload{IMDbID: req.imdbID, Season: req.season}})
+	return jobID, firstEver
 }
 
-func (s *Server) enqueue(ctx context.Context, j jobs.NewJob) {
-	if s.Jobs == nil {
-		return
+// waitForJob polls until the job is done or WaitForMiss passes. It reports
+// whether the job finished in time.
+func (s *Server) waitForJob(ctx context.Context, id int64) bool {
+	ctx, cancel := context.WithTimeout(ctx, s.WaitForMiss)
+	defer cancel()
+	t := time.NewTicker(100 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			pending, err := s.Jobs.Pending(ctx, id)
+			if err != nil {
+				return false
+			}
+			if !pending {
+				return true
+			}
+		}
 	}
-	if _, inserted, err := s.Jobs.Enqueue(ctx, j); err != nil {
+}
+
+// enqueue adds a job (deduplicated by the queue) and returns its id, or 0.
+func (s *Server) enqueue(ctx context.Context, j jobs.NewJob) int64 {
+	if s.Jobs == nil {
+		return 0
+	}
+	id, inserted, err := s.Jobs.Enqueue(ctx, j)
+	if err != nil {
 		s.Log.Warn("enqueue failed", "kind", j.Kind, "err", err)
-	} else if inserted && s.Wake != nil {
+		return 0
+	}
+	if inserted && s.Wake != nil {
 		s.Wake()
 	}
+	return id
 }
 
 func (s *Server) respond(w http.ResponseWriter, key string, streams []Stream) {

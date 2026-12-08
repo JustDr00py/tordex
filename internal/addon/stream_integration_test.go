@@ -111,7 +111,9 @@ func TestStreamEndpoint(t *testing.T) {
 		_ = rows.Scan(&k, &n)
 		jobsByKind[k] = n
 	}
-	if jobsByKind[JobKitsu] != 1 || jobsByKind[JobSearch] != 1 || woken != 2 {
+	// Searches: tt1160419 and tt0213338:1 (never searched, though they have
+	// results) and tt0903747:5 (one job for both configs and both episodes).
+	if jobsByKind[JobKitsu] != 1 || jobsByKind[JobSearch] != 3 || woken != 4 {
 		t.Errorf("jobs = %v, woken %d", jobsByKind, woken)
 	}
 
@@ -127,5 +129,68 @@ func TestStreamEndpoint(t *testing.T) {
 		if resp.StatusCode != 400 && resp.StatusCode != 404 {
 			t.Errorf("%s: %d", bad, resp.StatusCode)
 		}
+	}
+}
+
+func TestSearchFreshnessAndWaitForMiss(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.New(t)
+	q := jobs.NewQueue(st.Pool)
+	s := &Server{PublicURL: "http://x", Version: "dev", Log: slog.New(slog.DiscardHandler),
+		Store: st, Jobs: q, SearchEnabled: true, WaitForMiss: 2 * time.Second}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	count := func() (n int) {
+		_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'search'`).Scan(&n)
+		return
+	}
+
+	// Fresh search with results: no job. Stale: a job.
+	_ = st.PutSearch(ctx, "tt0000010", time.Now().Add(-time.Hour), 5)
+	_ = st.PutSearch(ctx, "tt0000011", time.Now().Add(-25*time.Hour), 5)
+	_ = st.PutSearch(ctx, "tt0000012", time.Now().Add(-5*time.Hour), 0) // empty, still fresh (6h)
+	_ = st.PutSearch(ctx, "tt0000013", time.Now().Add(-7*time.Hour), 0) // empty, stale
+	for _, id := range []string{"tt0000010", "tt0000011", "tt0000012", "tt0000013"} {
+		resp, _ := http.Get(srv.URL + "/" + Config{}.Encode() + "/stream/movie/" + id + ".json")
+		resp.Body.Close()
+	}
+	if n := count(); n != 2 {
+		t.Errorf("search jobs = %d, want 2 (the stale ones)", n)
+	}
+
+	// First-ever miss waits for the job: a fake worker fills the DB and
+	// completes it while the request waits.
+	go func() {
+		for {
+			time.Sleep(200 * time.Millisecond)
+			js, _ := q.Claim(ctx, []string{JobSearch}, 1, time.Minute)
+			if len(js) == 0 {
+				continue
+			}
+			h, _ := store.ParseInfoHash("9999999999999999999999999999999999999999")
+			_, _ = st.UpsertTorrent(ctx, store.Torrent{InfoHash: h, Name: "Found.2020.1080p", Sources: []string{"x"}})
+			_ = st.SaveParsed(ctx, h, store.Parsed{Resolution: "1080p", ParserVersion: 1})
+			_ = st.ReplaceMatches(ctx, h, []store.Match{{FileIdx: -1, IMDbID: "tt0000099", Confidence: 0.9}})
+			_ = q.Complete(ctx, js[0])
+			return
+		}
+	}()
+	// Drain the two stale jobs first so the worker picks ours.
+	for range 2 {
+		js, _ := q.Claim(ctx, []string{JobSearch}, 1, time.Minute)
+		_ = q.Complete(ctx, js[0])
+	}
+	start := time.Now()
+	resp, err := http.Get(srv.URL + "/" + Config{}.Encode() + "/stream/movie/tt0000099.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct{ Streams []Stream }
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if len(body.Streams) != 1 || time.Since(start) > 1900*time.Millisecond {
+		t.Errorf("wait for miss: %d streams after %s", len(body.Streams), time.Since(start))
 	}
 }

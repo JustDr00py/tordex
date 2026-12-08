@@ -19,10 +19,11 @@ type Server struct {
 	Log       *slog.Logger
 
 	Store         *store.Store
-	Trackers      []string // added to streams as tracker: sources
-	Jobs          Enqueuer // nil = never enqueue
-	Wake          func()   // optional: nudge the in-process job runner
-	SearchEnabled bool     // a search source is configured; enqueue searches on a miss
+	Trackers      []string      // added to streams as tracker: sources
+	Jobs          Enqueuer      // nil = never enqueue
+	Wake          func()        // optional: nudge the in-process job runner
+	SearchEnabled bool          // a search source is configured; enqueue searches on a miss
+	WaitForMiss   time.Duration // TORDEX_WAIT_FOR_MISS_MS: wait for the first search of a title
 
 	cache   *cache
 	noCache bool // benchmarks: measure the database path

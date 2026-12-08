@@ -187,6 +187,15 @@ func (q *Queue) Release(ctx context.Context, j Job) error {
 	return nil
 }
 
+// Pending reports whether job id still waits or runs (not done, not failed).
+func (q *Queue) Pending(ctx context.Context, id int64) (bool, error) {
+	var ok bool
+	if err := q.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND failed_at IS NULL)`, id).Scan(&ok); err != nil {
+		return false, fmt.Errorf("job %d pending: %w", id, err)
+	}
+	return ok, nil
+}
+
 // Stats is a snapshot of the queue for metrics.
 type Stats struct {
 	Ready, Scheduled, Running, Failed int64
