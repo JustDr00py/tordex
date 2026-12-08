@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 3 (ingest). Torznab, popular refresh and DMM import are done; next: BEP 9 file lists for torrents without one.
+**Current phase:** 3 is complete (the parser corpus of 500+ real names from Phase 1 can now be built from DMM data). Next: Phase 4 (tracker scrape for seeders).
 
 ---
 
@@ -43,7 +43,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
 - [x] Background job that refreshes popular titles: requests are counted per title (cache hits included) in memory and flushed every minute to `title_requests`. Every hour the 200 titles most requested in 7 days get a re-search if theirs is older than 12 h, staggered across the hour
 - [x] `internal/ingest/dmm`: hashlist importer (every 6 h + `tordex import dmm`), progress per page in `dmm_lists`, health in `source_state`; matching via the `match-pending` backlog job, with a Cinemeta search cache
-- [ ] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase
+- [x] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase. `internal/metafetch` is metadata only; the `fetch-files` job runs every 15 min over season packs (requested seasons first), retrying failures with backoff (6 h × 2ⁿ, 5 tries)
 
 ## Phase 4: Seed refresh
 - [ ] `internal/trackerscrape`: BEP 15 connect/scrape packets, batches of 70, unit tests on packet encoding
@@ -78,6 +78,17 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 3 BEP 9 file lists
+- **Done:**
+  - `internal/metafetch` wraps anacrolix/torrent v1.64 as a metadata-only client. Torrents are added with data download and upload disallowed and storage never opened, and the storage backend refuses every read and write. DHT announces, seeding, upload, UPnP, WebTorrent and webseeds are off. Each torrent is dropped once its info arrives or after 45 s.
+  - `Files()` converts the info dictionary. Indexes count every file, padding included, as Stremio's `fileIdx` does; padding files themselves aren't stored. Multi-file paths start with the torrent name, and path parts can't contain `/` or be `..`.
+  - The `fetch-files` job runs every 15 min and takes 100 torrents at 16 at a time. It handles only season packs, meaning matches with a season and no episode: those are invisible to episode requests until their files are known, while movies play without a file list. Seasons requested in the last 7 days go first, then by seeders. After a fetch the torrent is re-matched, so its episodes get rows. Failures go to `file_fetches` and retry after 6 h × 2ⁿ, giving up after 5 tries.
+  - Config `TORDEX_FILE_FETCH` (default true). The client uses `TORDEX_DHT_PORT`, and compose now publishes it on TCP as well as UDP.
+- **Tests:** an end-to-end BEP 9 test on loopback, with DHT off, where a local peer serves only the info and the test checks nothing was written. One gotcha: anacrolix ignores `AddTorrentOpts.InfoBytes`, so the test uses `SetInfoBytes`. Also `Files()` cases and the queue's priority, backoff and give-up logic.
+- **Live check:** Sintel (open-licensed) fetched over the real DHT and trackers in 3.4 s with 11 files and an empty data directory. The static binary is 29 MB stripped with the new dependency. `make up` started with migrations 4–8, and the default DMM import began right away: 50 lists and 77k torrents in the first minute.
+- **Next:** Phase 4, tracker scrape.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 3 DMM hashlist import
 - **Format, checked against real data and DMM's source** (`src/utils/hashlistSource.ts`, `src/pages/hashlist.tsx`, test fixtures). Pages are `<uuid>.html`, and the iframe fragment holds either lz-string text or `id=<uuid>`, in which case the data is in `lists/<uuid>.txt`. A list decodes to `{title, torrents:[{filename,hash,bytes}]}` or, in older lists, a bare array. There are no IMDb ids, which corrects an assumption in the TDD.

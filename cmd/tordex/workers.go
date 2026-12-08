@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tordex/tordex/internal/addon"
@@ -14,6 +16,7 @@ import (
 	"github.com/tordex/tordex/internal/jobs"
 	"github.com/tordex/tordex/internal/match"
 	"github.com/tordex/tordex/internal/meta"
+	"github.com/tordex/tordex/internal/metafetch"
 	"github.com/tordex/tordex/internal/store"
 )
 
@@ -21,11 +24,63 @@ import (
 const (
 	JobDMMImport    = "dmm-import"
 	JobMatchPending = "match-pending"
+	JobFetchFiles   = "fetch-files"
 )
+
+// fetchFiles fetches file lists for up to batch season packs (concurrency
+// at a time) and re-matches each one so its episodes become streamable.
+func fetchFiles(ctx context.Context, db *store.Store, mf *metafetch.Fetcher, matcher *match.Service, log *slog.Logger, batch, concurrency int) error {
+	todo, err := db.TorrentsNeedingFiles(ctx, time.Now(), batch)
+	if err != nil || len(todo) == 0 {
+		return err
+	}
+	var got, failed, matched atomic.Int64
+	work := make(chan store.NeedFiles)
+	var wg sync.WaitGroup
+	for range concurrency {
+		wg.Go(func() {
+			for n := range work {
+				files, err := mf.Fetch(ctx, n.InfoHash)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					failed.Add(1)
+					if err := db.FileFetchFailed(ctx, n.InfoHash, time.Now(), err.Error()); err != nil {
+						log.Warn("record file fetch failure", "err", err)
+					}
+					continue
+				}
+				got.Add(1)
+				if err := db.SetFiles(ctx, n.InfoHash, files); err != nil {
+					log.Warn("store file list", "infohash", n.InfoHash.String(), "err", err)
+					continue
+				}
+				if res, err := matcher.MatchTorrent(ctx, n.InfoHash, n.Hint); err != nil {
+					log.Warn("re-match after file list", "infohash", n.InfoHash.String(), "err", err)
+				} else if res.Matches > 0 {
+					matched.Add(1)
+				}
+			}
+		})
+	}
+feed:
+	for _, n := range todo {
+		select {
+		case work <- n:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(work)
+	wg.Wait()
+	log.Info("file lists fetched", "tried", len(todo), "got", got.Load(), "failed", failed.Load(), "rematched", matched.Load())
+	return ctx.Err()
+}
 
 // jobHandlers returns the background job handlers this process runs. tz is
 // nil when no Torznab source is configured, dmmImp when DMM is disabled.
-func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *match.Service, tz *torznab.Client, dmmImp *dmm.Importer, log *slog.Logger) map[string]jobs.Handler {
+func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *match.Service, tz *torznab.Client, dmmImp *dmm.Importer, mf *metafetch.Fetcher, log *slog.Logger) map[string]jobs.Handler {
 	h := map[string]jobs.Handler{
 		// Parse and match torrents stored without matching (DMM, later DHT),
 		// and any parsed by an older version.
@@ -49,6 +104,12 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 			}
 			return err
 		},
+	}
+	if mf != nil {
+		// Fetch file lists (BEP 9) for season packs, so their episodes match.
+		h[JobFetchFiles] = func(ctx context.Context, _ jobs.Job) error {
+			return fetchFiles(ctx, db, mf, matcher, log, 100, 16)
+		}
 	}
 	if dmmImp != nil {
 		// Import new DMM hashlists; their torrents are matched by the backlog job.

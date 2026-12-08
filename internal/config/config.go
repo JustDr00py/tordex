@@ -53,7 +53,8 @@ type Config struct {
 	ProwlarrAPIKey string
 	DMMEnabled     bool
 
-	DHTPort                int
+	DHTPort                int  // also the metadata fetcher's peer port (TCP + UDP)
+	FileFetch              bool // TORDEX_FILE_FETCH: fetch file lists of season packs (BEP 9)
 	DHTNodes               int
 	DHTMetadataConcurrency int
 
@@ -87,6 +88,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.Bool("prowlarr", c.ProwlarrURL != ""),
 		slog.Bool("dmm", c.DMMEnabled),
 		slog.Int("dht_port", c.DHTPort),
+		slog.Bool("file_fetch", c.FileFetch),
 		slog.Int("trackers", len(c.Trackers)),
 		slog.Bool("tmdb", c.TMDBAPIKey != ""),
 		slog.String("wait_for_miss", c.WaitForMiss.String()),
@@ -106,6 +108,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		ProwlarrAPIKey:         l.str("TORDEX_PROWLARR_API_KEY", ""),
 		DMMEnabled:             l.boolean("TORDEX_DMM_ENABLED", true),
 		DHTPort:                l.integer("TORDEX_DHT_PORT", 6881, 1, 65535),
+		FileFetch:              l.boolean("TORDEX_FILE_FETCH", true),
 		DHTNodes:               l.integer("TORDEX_DHT_NODES", 8, 1, 256),
 		DHTMetadataConcurrency: l.integer("TORDEX_DHT_METADATA_CONCURRENCY", 64, 1, 4096),
 		TMDBAPIKey:             l.str("TORDEX_TMDB_API_KEY", ""),

@@ -198,7 +198,8 @@ Works with `podman compose` (no `network_mode: host` required; DHT works over th
 | `TORDEX_ROLES` | `api,ingest,dht,seeds,debrid` | Which workers this process runs |
 | `TORDEX_PROWLARR_URL` / `TORDEX_PROWLARR_API_KEY` | (empty = off) | Torznab source |
 | `TORDEX_DMM_ENABLED` | `true` | DMM hashlist import |
-| `TORDEX_DHT_PORT` | `6881` | DHT UDP port |
+| `TORDEX_DHT_PORT` | `6881` | DHT (UDP) and peer (TCP + UDP) port |
+| `TORDEX_FILE_FETCH` | `true` | Fetch season-pack file lists from peers (BEP 9, metadata only) |
 | `TORDEX_DHT_NODES` / `TORDEX_DHT_METADATA_CONCURRENCY` | `8` / `64` | Crawler size |
 | `TORDEX_TRACKERS` | built-in list | Trackers for scraping and magnet sources |
 | `TORDEX_TMDB_API_KEY` | (empty) | Optional metadata enrichment |
@@ -249,3 +250,4 @@ Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, pe
 | 2026-12-08 | Popularity = request counts per title per day, counted in memory and flushed each minute; refresh keeps the top 200 under 12 h old, staggered via `run_at`; a duplicate enqueue pulls an unstarted job forward | No DB write on the hot path; no job priorities needed, since user searches run now and refreshes later |
 | 2026-12-08 | DMM: no IMDb hints (checked against DMM source: entries are filename/hash/bytes only). Bulk sources only store torrents; an hourly `match-pending` job runs the reparse loop over unparsed torrents | Imports stay fast and resumable; one matching backlog serves DMM now and DHT later |
 | 2026-12-08 | Cinemeta title searches cached in Postgres for 7 days (`title_searches`, empty results included); all metadata calls spaced to ≤ 10/s | Unhinted matching at bulk volume would otherwise search once per torrent and flood a free public service |
+| 2026-12-08 | BEP 9 file lists fetched only for season packs (season without episode), requested seasons first; metadata-only client (no storage, no DHT announce, no upload) | Packs are the only matches unusable without files; fetching every DMM torrent would be millions of swarm lookups for no gain |

@@ -20,6 +20,7 @@ import (
 	"github.com/tordex/tordex/internal/jobs"
 	"github.com/tordex/tordex/internal/match"
 	"github.com/tordex/tordex/internal/meta"
+	"github.com/tordex/tordex/internal/metafetch"
 	"github.com/tordex/tordex/internal/obs"
 	"github.com/tordex/tordex/internal/store"
 )
@@ -65,7 +66,16 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	if cfg.DMMEnabled {
 		dmmImp = dmm.New(db, version, log)
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, log), Log: log}
+	var mf *metafetch.Fetcher
+	if cfg.Has(config.RoleIngest) && cfg.FileFetch {
+		if mf, err = metafetch.New(cfg.DHTPort, cfg.Trackers, log); err != nil {
+			log.Error("cannot start the metadata fetcher; file lists won't be fetched", "err", err)
+			mf = nil
+		} else {
+			defer mf.Close()
+		}
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(db, queue, metaSvc, matcher, tz, dmmImp, mf, log), Log: log}
 	var workers sync.WaitGroup
 	if cfg.Has(config.RoleIngest) {
 		workers.Go(func() {
@@ -79,6 +89,11 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		workers.Go(func() {
 			every(ctx, queue, runner.Wake, time.Hour, jobs.NewJob{Kind: JobMatchPending, DedupeKey: "all"}, log)
 		})
+		if mf != nil {
+			workers.Go(func() {
+				every(ctx, queue, runner.Wake, 15*time.Minute, jobs.NewJob{Kind: JobFetchFiles, DedupeKey: "all"}, log)
+			})
+		}
 		if dmmImp != nil {
 			workers.Go(func() {
 				every(ctx, queue, runner.Wake, 6*time.Hour, jobs.NewJob{Kind: JobDMMImport, DedupeKey: "all"}, log)

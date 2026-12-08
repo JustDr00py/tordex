@@ -47,8 +47,10 @@ services:
       TORDEX_LOG_LEVEL: ${TORDEX_LOG_LEVEL:-info}
     ports:
       - "${TORDEX_HTTP_PORT:-7000}:7000/tcp"
-      # DHT: container and host port must match so peers can reach us.
+      # DHT and peer connections (metadata fetch): container and host port
+      # must match so peers can reach us. UDP = DHT + uTP, TCP = peers.
       - "${TORDEX_DHT_PORT:-6881}:${TORDEX_DHT_PORT:-6881}/udp"
+      - "${TORDEX_DHT_PORT:-6881}:${TORDEX_DHT_PORT:-6881}/tcp"
     healthcheck:
       test: ["CMD", "/tordex", "healthcheck"]
       interval: 15s
