@@ -1,0 +1,97 @@
+# TASKS.md: Tordex progress tracker
+
+How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
+
+**Current phase:** 0 (Scaffolding), almost done. Next: Phase 1.
+
+---
+
+## Phase 0: Scaffolding and containers
+- [x] `go.mod` (module `github.com/tordex/tordex`, Go 1.27), `cmd/tordex/main.go` with subcommands `serve`, `migrate` (stub until Phase 1), `healthcheck`, `version`
+- [x] `Dockerfile`: multi-stage, `CGO_ENABLED=0`, distroless nonroot final image (15.4 MB)
+- [x] `docker-compose.yml`: `postgres`, `tordex`, `dev` (profile), `prowlarr` (profile `torznab`; not started yet)
+- [x] `.env.example`, `.dockerignore`, `.gitignore`
+- [x] `Makefile`: `build`, `up`, `down`, `logs`, `ps`, `tidy`, `fmt`, `lint`, `test`, `test-integration`, `ci` (all run through containers)
+- [x] `internal/config`: read env vars and check them, with unit tests (secrets redacted from logs)
+- [x] `internal/obs`: slog JSON logger, `/healthz`, `/readyz` (DB ping), `/metrics` (+ `tordex_build_info`)
+- [~] Check build/up/test on Docker **and** Podman. Podman is fully checked; Docker isn't installed on the dev host and still needs checking (CI in Phase 7 can cover it).
+- [~] Short `README.md` with quick start is done. `git init` and first commit are waiting for the user to OK the commit.
+
+## Phase 1: Storage and core domain
+- [ ] `internal/store`: pgx pool, embedded goose migrations (schema from TDD §5)
+- [ ] Job queue on Postgres (`SKIP LOCKED`), worker pool, retry/backoff, integration tests
+- [ ] `internal/parse`: release-name parser (title/year/S-E/packs/resolution/quality/codec/HDR/audio/lang/group/anime)
+- [ ] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names)
+- [ ] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping
+- [ ] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
+- [ ] `tordex reparse` command (rerun the parser and matcher when their versions change)
+
+## Phase 2: Stremio addon (serving)
+- [ ] `/manifest.json`, `/{cfg}/manifest.json`, CORS
+- [ ] Config encode/decode (base64url JSON), plus a minimal config page that produces the install URL
+- [ ] `/{cfg}/stream/{movie|series}/{id}.json` reading from the DB only, with an in-process cache
+- [ ] `internal/rank`: sorting, filtering, duplicate removal, stream titles (resolution, size, seeders, source)
+- [ ] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`
+- [ ] Stream object format per TDD §3.3 (Torrentio-style `name`/`description`, `behaviorHints.filename`, `videoSize`, `bingeGroup`, tracker `sources`) + golden-file tests
+- [ ] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true`
+- [ ] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams)
+- [ ] Redact the config part of URLs from access logs
+- [ ] Benchmark: p95 < 50 ms with 100k fixture torrents
+
+## Phase 3: Ingest v1 (Torznab + DMM)
+- [ ] `internal/ingest/torznab`: Prowlarr search by imdbid/season/ep, parse results, upsert
+- [ ] Circuit breaker, timeout and rate limit per indexer; record health in `source_state`
+- [ ] Background job that refreshes popular titles
+- [ ] `internal/ingest/dmm`: hashlist importer (scheduled + `tordex import dmm`), cursor in `source_state`
+- [ ] Fetch the file list for torrents without one (BEP 9 via anacrolix/torrent), shared with the DHT phase
+
+## Phase 4: Seed refresh
+- [ ] `internal/trackerscrape`: BEP 15 connect/scrape packets, batches of 70, unit tests on packet encoding
+- [ ] Scheduler that refreshes seeds for recently requested torrents first
+
+## Phase 5: DHT crawler
+- [ ] `internal/ingest/dht`: anacrolix/dht nodes, BEP 51 sampler that respects `interval`
+- [ ] Metadata fetch queue (concurrency + timeout limits)
+- [ ] Junk filter (video size, file types, file count, name parses)
+- [ ] Run the DHT crawler in its own container using `TORDEX_ROLES=dht`; check the published UDP port works with Podman
+- [ ] DHT metrics (samples/s, metadata success %, kept %)
+
+## Phase 6: Debrid
+- [ ] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
+- [ ] Background batched cache checks → `debrid_cache` with TTLs
+- [ ] `/{cfg}/play/{hash}/{idx}` resolve + 302 redirect; per-key short cache
+- [ ] Mark cached streams in results and sort them first
+
+## Phase 7: Hardening and ops
+- [ ] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON
+- [ ] Read-only root filesystem, resource limits, restart policies in compose
+- [ ] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative
+- [ ] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex
+- [ ] AIOStreams compatibility test: add Tordex as a custom addon and check resolution, size and seeders are parsed and results return within its timeout
+- [ ] Multi-arch image build (amd64/arm64) via buildx
+- [ ] Comparison script: Tordex vs Torrentio on 50 IMDb IDs (latency, stream count)
+- [ ] GitHub Actions CI running `make ci` in the dev container
+
+---
+
+## Session log
+Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 0 scaffolding
+- **Done:** Go skeleton (`cmd/tordex`: serve/migrate/healthcheck/version; `internal/config`; `internal/obs`), Dockerfile, compose, Makefile, `.env.example`, README. Checked on rootless Podman 5.8 + podman-compose 1.6:
+  - `make tidy`, `make lint` and `make test` pass (3 packages).
+  - `make up` brings postgres and tordex up healthy.
+  - `/healthz` 200, `/readyz` 200, and 503 when postgres is stopped. `/metrics` works.
+  - SIGTERM gives a graceful shutdown with exit 0.
+  - Version refs in TDD and AGENTS updated (Go 1.27, PG 17, distroless debian13).
+- **In progress:** git init + first commit (waiting for user OK); Docker check (Docker not installed).
+- **Next:** Phase 1, `internal/store` with pgx + embedded goose migrations (TDD §5), then the Postgres job queue. Have `serve` run migrations at startup and make `/readyz` also check that migrations are applied.
+- **Blockers:** none.
+- **Notes:** `podman-compose run` prints a harmless "input device is not a TTY" warning. The dev image is alpine without gcc, so there's no `go test -race`. If race tests are needed, switch the dev service to `golang:1.27` (Debian) with CGO.
+
+### 2026-12-08: Research and planning
+- **Done:** researched Torrentio, KnightCrawler, Comet, MediaFusion, Zilean/StremThru, bitmagnet, AIOStreams. Decided: personal self-hosted, Go, sources Torznab + DMM + DHT, debrid + P2P, container-first. Wrote `Plans/AGENTS.md`, `Plans/TDD.md`, `Plans/TASKS.md`.
+- **Also:** added the AIOStreams/Stremio integration design (TDD §3.3) and matching tasks in Phase 2 and Phase 7.
+- **In progress:** nothing.
+- **Next:** Phase 0, first task (go.mod + CLI skeleton), then Dockerfile and compose.
+- **Blockers:** none. Go on the host hasn't been checked and isn't needed (container-first).

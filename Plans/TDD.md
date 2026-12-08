@@ -1,0 +1,235 @@
+# Tordex: Technical Design Document
+
+Status: draft v1 · Last updated: 2026-12-08
+
+## 1. Goals and non-goals
+
+**Goals**
+- A Stremio addon that returns streams for a movie or episode in **< 50 ms p95** (served from the local DB/cache).
+- **Reliable:** no single upstream source failing can take Tordex down or make it slow.
+- **Accurate:** match torrents to the right title, season and episode, including season packs and anime.
+- Supports **P2P** (magnet / infohash streams) and **debrid** (Real-Debrid, TorBox, AllDebrid) playback.
+- **Container-native:** builds, tests and runs fully in Docker or Podman.
+
+**Non-goals (v1)**
+- Public multi-tenant hosting (this is a personal, self-hosted instance).
+- Custom HTML scrapers for individual torrent sites (Prowlarr/Jackett via Torznab cover those).
+- A web UI beyond a minimal config page that produces the addon URL.
+
+## 2. Prior art (summary)
+
+| Project | Takeaway |
+|---|---|
+| Torrentio | Separating scraping from serving works. The weak points are its one shared public server and scrapers that break when sites change. |
+| KnightCrawler | DMM hashlist ingest is valuable; RabbitMQ is too heavy for personal use. |
+| Comet | On-demand search plus a cache is a good fallback, but must never block a request. |
+| Zilean / StremThru | DMM hashlists give lots of torrents already matched to IMDb IDs, cheaply. |
+| bitmagnet | A DHT crawler in Go (BEP 51 + BEP 9) works; needs aggressive junk filtering. |
+| PTT / RTN | Release-name parsing rules to port to Go. |
+
+## 3. Architecture
+
+```
+                ┌──────────────────────────── tordex (single Go binary) ─────────────────────────────┐
+ Prowlarr ◀─────┤ ingest/torznab ─┐                                                                   │
+ (container)    │ ingest/dmm ─────┼─▶ ingest queue ─▶ normalize ─▶ match ─▶ store (Postgres)          │
+ DHT (UDP) ◀───▶┤ ingest/dht ─────┘   (Postgres      (parse name,  (meta     ▲        │               │
+                │                      job table)     file list)   lookup)   │        ▼               │
+ Trackers ◀────▶┤ trackerscrape (BEP 15 UDP, batches of 70) ─────────────────┘   in-process cache    │
+ Debrid APIs ◀──┤ debrid (batched cache checks, TTL) ───────────────────────────────────┐   │          │
+                │                                                                       ▼   ▼          │
+ Stremio ──────▶┤ addon HTTP: /manifest.json  /{cfg}/stream/{type}/{id}.json  /{cfg}/play/{hash}/{idx} │
+                └────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **One binary, several roles.** `tordex serve` runs the HTTP addon and the background workers in one process (the default for personal use). Roles can be switched on and off with env flags (`TORDEX_ROLES=api,ingest,dht,seeds,debrid`), so the DHT crawler can run in its own container if needed.
+- **Queue = Postgres.** A `jobs` table read with `SELECT … FOR UPDATE SKIP LOCKED`. No RabbitMQ or Redis needed.
+- **Cache = in-process** (ristretto or a simple sharded LRU) for stream responses and metadata. Redis only gets added if we run more than one API replica (recorded in the decision log).
+
+### 3.1 Request path (hot path: must never call upstream)
+1. Decode user config from the URL path (base64url JSON: debrid provider and key, quality filters, sort order, max results).
+2. Check the cache for key `(id, cfg-hash)` and return it if present.
+3. Otherwise query `matches JOIN torrents` by `imdb_id` (and `season`, `episode`); returns ≤ 200 rows with an index-only plan.
+4. Add each stream's debrid cache status from the `debrid_cache` table (filled in the background).
+5. Rank and filter (§6), build the Stremio stream objects, store them in the cache (TTL 10 min), and return.
+6. If there are fewer than N results, or the title was last searched more than X hours ago, **enqueue** a Torznab search job. Optional: `TORDEX_WAIT_FOR_MISS_MS` (default 0, max 2000) waits once for that job on a first-ever miss.
+
+### 3.2 Play path (debrid)
+`/{cfg}/play/{infohash}/{fileIdx}`: adds the magnet to the user's debrid service, selects the file, and returns a 302 redirect to the unrestricted link. Successful results are cached for each user key for a short TTL. For P2P, the stream object carries `infoHash` + `fileIdx` + tracker `sources` and Stremio streams it directly.
+
+### 3.3 Integration with Stremio and AIOStreams
+Tordex implements the standard Stremio addon protocol, so two ways of using it are supported:
+
+1. **Directly in Stremio:** install `https://<host>/{cfg}/manifest.json`. Stremio only accepts addons served over **HTTPS**, except on `localhost`/`127.0.0.1`, so remote devices (TV, phone) need a reverse proxy with TLS. Compose ships an optional `caddy` service (profile `proxy`) with automatic certificates; a Cloudflare Tunnel is documented as an alternative.
+2. **As a source inside AIOStreams:** add the same manifest URL as a *custom addon*. AIOStreams calls Tordex **from its own server**, so:
+   - When AIOStreams is self-hosted, put it on the same compose network and use `http://tordex:7000/{cfg}/manifest.json` (no TLS needed inside the network).
+   - When AIOStreams is a public instance, Tordex must be reachable over public HTTPS (proxy or tunnel), and `TORDEX_ADDON_PASSWORD` should be set.
+
+**Stream object contract** (so AIOStreams' parser and Stremio's UI both understand our results):
+```json
+{
+  "name": "Tordex\n2160p",                       // addon label + resolution (Torrentio-style)
+  "description": "Movie.Name.2023.2160p.WEB-DL.DV.HDR.DDP5.1-GRP\n👤 412 💾 18.2 GB ⚙️ DMM\n🌐 EN",
+  "infoHash": "<40-hex>", "fileIdx": 0,
+  "sources": ["tracker:udp://...", "dht:<infohash>"],
+  "behaviorHints": {
+    "bingeGroup": "tordex|2160p|WEB-DL|DV",       // same group = Stremio auto-plays the next episode from a matching release
+    "filename": "Movie.Name.2023.2160p...mkv",   // AIOStreams parses quality from this
+    "videoSize": 19541303296                      // bytes; AIOStreams uses it for size sorting/filtering
+  }
+}
+```
+- Emoji markers (👤 seeders, 💾 size, ⚙️ source) match what AIOStreams' Torrentio-style parsing expects. A golden-file test keeps the format stable.
+- **Debrid mode in the config:** `debrid: none | realdebrid | torbox | alldebrid`.
+  - `none` (**recommended behind AIOStreams**): return plain `infoHash` + `fileIdx` streams. AIOStreams (or StremThru) does the debrid lookup itself, so it isn't done twice.
+  - A provider set: return `url: <public>/{cfg}/play/{hash}/{idx}` (debrid resolve, §3.2) and mark cached results with `⚡` in `name`.
+- **Speed budget:** AIOStreams drops addons that exceed its per-addon timeout (often 5–15 s). Tordex's DB-only request path (§3.1) keeps responses far below that; `TORDEX_WAIT_FOR_MISS_MS` must stay ≤ 2000.
+- **Manifest:** `types: ["movie","series"]`, `resources: ["stream"]`, `idPrefixes: ["tt","kitsu"]`, `behaviorHints.configurable: true` (Stremio's "Configure" button opens the Tordex config page).
+
+## 4. Components
+
+| Package | Responsibility |
+|---|---|
+| `cmd/tordex` | CLI: `serve`, `migrate`, `import dmm`, `crawl`, `reparse`, `healthcheck` |
+| `internal/config` | Read env vars into a typed config; check it at startup |
+| `internal/store` | pgx pool, embedded goose migrations, queries |
+| `internal/parse` | Release-name parser: title, year, season/episode (ranges and packs), resolution, codec, HDR/DV, audio, source (WEB-DL/BluRay/REMUX/CAM), group, language, anime absolute episode numbers |
+| `internal/meta` | Cinemeta (no key needed) + optional TMDB + Kitsu/anime ID mapping; title, aliases, year, episode list; cached in the DB for 7 days |
+| `internal/match` | Torrent + file list → (imdb, season, episode, confidence); fuzzy title matching against aliases |
+| `internal/ingest/torznab` | Search Prowlarr/Jackett with `t=movie&imdbid=` / `t=tvsearch&imdbid=&season=&ep=`; circuit breaker per indexer |
+| `internal/ingest/dmm` | Pull DMM hashlist pages (from the git repo / mirror), decode, upsert torrents + IMDb hints |
+| `internal/ingest/dht` | anacrolix/dht: BEP 51 `sample_infohashes` sampling, BEP 9 metadata fetch via anacrolix/torrent; junk filter |
+| `internal/trackerscrape` | BEP 15 UDP scrape of open trackers, ≤ 70 hashes per request, refreshes seeders/leechers |
+| `internal/debrid` | Shared interface `CheckCached(hashes) / Resolve(hash, idx)`; RD, TorBox, AllDebrid implementations |
+| `internal/addon` | HTTP handlers, CORS, manifest, stream building, config page |
+| `internal/rank` | Sorting/filtering of streams (quality, size, seeders, cached-first) |
+| `internal/obs` | slog setup, Prometheus `/metrics`, `/healthz` and `/readyz` |
+
+## 5. Data model (Postgres 17)
+
+```sql
+torrents (
+  infohash     bytea PRIMARY KEY,            -- 20 bytes (v1); v2 later
+  name         text NOT NULL,
+  size         bigint,
+  files_known  boolean NOT NULL DEFAULT false,
+  seeders      int, leechers int, seeds_at timestamptz,
+  first_seen   timestamptz NOT NULL DEFAULT now(),
+  sources      text[] NOT NULL               -- {'dht','dmm','torznab:prowlarr/1337x'}
+)
+files (
+  infohash bytea REFERENCES torrents ON DELETE CASCADE,
+  idx int, path text, size bigint,
+  PRIMARY KEY (infohash, idx)
+)
+parsed (                                    -- result of parse.Parse(name); re-runnable
+  infohash bytea PRIMARY KEY REFERENCES torrents ON DELETE CASCADE,
+  title text, year int, resolution text, quality text, codec text,
+  hdr text[], audio text[], languages text[], grp text, parser_version int
+)
+matches (
+  infohash bytea, file_idx int,              -- -1 = whole torrent (single-file movie)
+  imdb_id text NOT NULL, season int, episode int,
+  confidence real NOT NULL, matcher_version int,
+  PRIMARY KEY (infohash, file_idx, imdb_id, season, episode)
+)
+CREATE INDEX ON matches (imdb_id, season, episode) INCLUDE (infohash, file_idx, confidence);
+
+meta_titles (imdb_id text PRIMARY KEY, kind text, title text, aliases text[], year int,
+             kitsu_id int, tmdb_id int, episodes jsonb, fetched_at timestamptz)
+debrid_cache (provider text, infohash bytea, cached boolean, checked_at timestamptz,
+              PRIMARY KEY (provider, infohash))
+jobs (id bigserial PK, kind text, payload jsonb, run_at timestamptz, attempts int,
+      locked_until timestamptz, last_error text)
+source_state (source text PRIMARY KEY, cursor text, healthy boolean, last_ok timestamptz,
+              fail_count int)
+```
+Parser and matcher versions are stored with each row, so improving the parser only needs `tordex reparse`, not a fresh scrape.
+
+## 6. Ranking
+Default sort: cached-on-debrid first (if a debrid service is configured), then resolution bucket (2160p > 1080p > 720p > SD), then a quality score (REMUX > BluRay > WEB-DL > WEBRip > HDTV; CAM/TS hidden by default), then seeders (log scale), then size. All of it can be overridden in the user config. Duplicates are removed by infohash and file index.
+
+## 7. Source details
+
+**Torznab.** Prowlarr runs as an optional compose service. Tordex only knows the Prowlarr URL and API key, not individual sites. Searches are triggered (a) on a cache miss or when a title's results are stale, and (b) by a background job that refreshes popular titles (the most requested in the last 7 days). Each indexer gets a timeout (8 s), a circuit breaker (open after 5 failures, half-open after 10 min) and a rate limit.
+
+**DMM hashlists.** Periodic import (every 6 h) of public hashlists. Each entry has an infohash, filename, size and often an IMDb ID, which is used as a strong matching hint (confidence boost). The cursor is kept in `source_state`.
+
+**DHT crawler.**
+- Join the mainline DHT with K random node IDs (default 8). Every listening port is **UDP**, so the container must publish it (`TORDEX_DHT_PORT`, default 6881/udp).
+- BEP 51: walk the routing table and call `sample_infohashes`, following the `interval` the node returns.
+- New infohashes → bounded queue → BEP 9 metadata fetch (concurrency limit, default 64; timeout 15 s).
+- **Junk filter before saving:** keep torrents with a video file ≥ 100 MB (or ≥ 50 MB for episodes); skip torrents that are mostly .exe/.zip/.iso; skip names the parser can't extract a title from; reject torrents with more than 2,000 files.
+- Rate limits are set via env; expect over 90% of what's found to be dropped.
+
+**Tracker scrape.** Every 30 min, refresh seeders for torrents that matched in the last 30 days, prioritising recently requested ones. UDP scrape (BEP 15) against a configurable list of open trackers.
+
+**Debrid cache checks.** Batched (up to 100 hashes per call where the API allows) and triggered when a title is requested or refreshed. Results stored in `debrid_cache` with a 24 h TTL (cached) or 6 h TTL (not cached). Provider APIs change (RD removed instant availability in late 2024), so each provider's check strategy sits behind the interface and can fall back to "unknown".
+
+## 8. Containers and deployment
+
+**Dockerfile (multi-stage)**
+- Build stage: `docker.io/library/golang:1.27-alpine`, using BuildKit cache mounts for the module and build caches; `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" ./cmd/tordex`.
+- Final stage: `gcr.io/distroless/static-debian13:nonroot` (image is about 15 MB, runs as uid 65532). `EXPOSE 7000/tcp 6881/udp`, `ENTRYPOINT ["/tordex"]`, `CMD ["serve"]`.
+- Healthcheck: distroless has no curl, so compose calls the `tordex healthcheck` subcommand, which hits `/healthz`.
+
+**docker-compose.yml services**
+- `postgres`: `docker.io/library/postgres:17-alpine`, named volume, healthcheck `pg_isready`.
+- `tordex`: built from the Dockerfile; `depends_on: postgres (healthy)`; runs `migrate` automatically at startup; ports `7000/tcp`, `6881/udp`.
+- `prowlarr` (profile `torznab`): `lscr.io/linuxserver/prowlarr`, optional.
+- `caddy` (profile `proxy`): `docker.io/library/caddy:2-alpine`, reverse proxy with automatic HTTPS for `TORDEX_PUBLIC_URL`; needed for remote Stremio devices or a public AIOStreams instance (§3.3).
+- `aiostreams` (example only, commented out): shows how to put a self-hosted AIOStreams on the same network.
+- `dev` (profile `dev`): `golang:1.27-alpine` with `./` mounted at `/src:z` (the SELinux label is needed on Fedora), named volumes for `GOMODCACHE` and `GOCACHE`; used for `go test`, `go vet` and `gofmt`. Note: the alpine image has no gcc, so `-race` is not available (CGO_ENABLED=0).
+
+Works with `podman compose` (no `network_mode: host` required; DHT works over the published UDP port). Multi-arch images (amd64/arm64) via `docker buildx`.
+
+## 9. Configuration (env vars)
+
+| Var | Default | Purpose |
+|---|---|---|
+| `TORDEX_HTTP_ADDR` | `:7000` | Addon listen address |
+| `TORDEX_PUBLIC_URL` | (required) | Base URL Stremio uses (for manifest/play links) |
+| `TORDEX_DATABASE_URL` | (required) | Postgres DSN |
+| `TORDEX_ROLES` | `api,ingest,dht,seeds,debrid` | Which workers this process runs |
+| `TORDEX_PROWLARR_URL` / `TORDEX_PROWLARR_API_KEY` | (empty = off) | Torznab source |
+| `TORDEX_DMM_ENABLED` | `true` | DMM hashlist import |
+| `TORDEX_DHT_PORT` | `6881` | DHT UDP port |
+| `TORDEX_DHT_NODES` / `TORDEX_DHT_METADATA_CONCURRENCY` | `8` / `64` | Crawler size |
+| `TORDEX_TRACKERS` | built-in list | Trackers for scraping and magnet sources |
+| `TORDEX_TMDB_API_KEY` | (empty) | Optional metadata enrichment |
+| `TORDEX_WAIT_FOR_MISS_MS` | `0` | Optional wait on first-ever miss |
+| `TORDEX_ADDON_PASSWORD` | (empty) | Optional shared secret in the addon URL so a public endpoint isn't open to everyone |
+| `TORDEX_LOG_LEVEL` | `info` | slog level |
+
+Debrid API keys are **per user, inside the addon URL config**, not set on the server.
+
+## 10. Observability
+Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, per-source ingest counts and errors, circuit-breaker state, DHT samples/s and metadata success rate, jobs queue depth. `/healthz` (process up) and `/readyz` (DB reachable, migrations applied).
+
+## 11. Testing strategy
+- **Unit:** parser (≥ 500-line corpus of real release names with expected output, golden-file style), matcher, ranker, config decoding, BEP 15 packet encoding.
+- **Integration** (`-tags integration`, run in compose against the real Postgres): store queries, job queue, full ingest → match → stream response using fixture torrents.
+- **Contract:** Stremio manifest/stream JSON validated against the addon protocol shape. Golden-file tests for the stream `name`/`description`/`behaviorHints` format (§3.3).
+- **AIOStreams compatibility:** in compose, run a self-hosted AIOStreams next to Tordex, add Tordex as a custom addon, and check that resolution, size and seeders are parsed correctly and results come back inside its timeout.
+- **Performance:** `k6` or a Go benchmark against `/stream` with 100k seeded torrents; goal is p95 < 50 ms.
+- **Comparison:** script that queries the same 50 IMDb IDs on Tordex and Torrentio and reports latency and stream counts.
+- CI: GitHub Actions runs `docker compose run dev make ci` so CI uses the same container as local dev.
+
+## 12. Security and legal
+- The addon URL can contain debrid keys, so never log full paths; redact `/{cfg}/` in access logs.
+- Optional `TORDEX_ADDON_PASSWORD` stops strangers using your instance if it's reachable from the internet.
+- Container runs as nonroot with a read-only root filesystem.
+- Indexing infohashes is legally grey; intended for personal, private use only.
+
+## 13. Decision log
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-08 | Go, single binary | Concurrency, static binary that fits a tiny container image, anacrolix DHT libraries |
+| 2026-12-08 | Sources v1: Torznab + DMM + DHT, no custom site scrapers | Scrapers break when sites change; Prowlarr already maintains site definitions |
+| 2026-12-08 | Postgres as both store and job queue; no Redis/RabbitMQ in v1 | Personal scale; fewer containers to run |
+| 2026-12-08 | Requests never wait on upstream sources | The main speed and reliability advantage over on-demand addons |
+| 2026-12-08 | Container-first: build, test and run in Docker/Podman | User requirement; reproducible across machines |
+| 2026-12-08 | Usable both as a direct Stremio addon and as an AIOStreams custom addon; Torrentio-style stream format; `debrid: none` mode | User wants to use Tordex inside AIOStreams; avoids doing debrid lookups twice and keeps quality/size/seeders parseable |
+| 2026-12-08 | Optional Caddy reverse proxy (profile `proxy`) | Stremio needs HTTPS for addons that aren't on localhost |
+| 2026-12-08 | Go 1.27, Postgres 17, distroless static-debian13 | Newest stable images at scaffold time. Postgres 17 rather than 18 because 18 changed the data volume path |
+| 2026-12-08 | Lint = `gofmt -l` + `go vet` in the dev container; golangci-lint deferred | No extra image to pin; can be added in Phase 7 CI |

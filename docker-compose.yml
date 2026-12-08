@@ -1,0 +1,96 @@
+# Tordex stack. Works with `docker compose` and `podman compose` / podman-compose.
+# Values come from .env (copy .env.example); every variable has a default.
+#
+#   make up                      # postgres + tordex
+#   docker compose --profile torznab up -d   # also start Prowlarr
+#   make test                    # unit tests in the dev container
+
+name: tordex
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tordex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tordex}
+      POSTGRES_DB: ${POSTGRES_DB:-tordex}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  tordex:
+    build:
+      context: .
+      args:
+        VERSION: ${TORDEX_VERSION:-dev}
+    image: localhost/tordex:${TORDEX_VERSION:-dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TORDEX_HTTP_ADDR: ":7000"
+      TORDEX_PUBLIC_URL: ${TORDEX_PUBLIC_URL:-http://127.0.0.1:7000}
+      TORDEX_DATABASE_URL: postgres://${POSTGRES_USER:-tordex}:${POSTGRES_PASSWORD:-tordex}@postgres:5432/${POSTGRES_DB:-tordex}?sslmode=disable
+      TORDEX_ROLES: ${TORDEX_ROLES:-api,ingest,dht,seeds,debrid}
+      TORDEX_PROWLARR_URL: ${TORDEX_PROWLARR_URL:-}
+      TORDEX_PROWLARR_API_KEY: ${TORDEX_PROWLARR_API_KEY:-}
+      TORDEX_DMM_ENABLED: ${TORDEX_DMM_ENABLED:-true}
+      TORDEX_DHT_PORT: ${TORDEX_DHT_PORT:-6881}
+      TORDEX_TMDB_API_KEY: ${TORDEX_TMDB_API_KEY:-}
+      TORDEX_WAIT_FOR_MISS_MS: ${TORDEX_WAIT_FOR_MISS_MS:-0}
+      TORDEX_ADDON_PASSWORD: ${TORDEX_ADDON_PASSWORD:-}
+      TORDEX_LOG_LEVEL: ${TORDEX_LOG_LEVEL:-info}
+    ports:
+      - "${TORDEX_HTTP_PORT:-7000}:7000/tcp"
+      # DHT: container and host port must match so peers can reach us.
+      - "${TORDEX_DHT_PORT:-6881}:${TORDEX_DHT_PORT:-6881}/udp"
+    healthcheck:
+      test: ["CMD", "/tordex", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  # Optional Torznab source. Configure indexers at http://localhost:9696, then
+  # set TORDEX_PROWLARR_URL=http://prowlarr:9696 and the API key in .env.
+  prowlarr:
+    profiles: ["torznab"]
+    image: lscr.io/linuxserver/prowlarr:latest
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - prowlarr-config:/config
+    ports:
+      - "${PROWLARR_PORT:-9696}:9696"
+    restart: unless-stopped
+
+  # Toolchain container: no Go needed on the host. Used by the Makefile.
+  dev:
+    profiles: ["dev"]
+    image: docker.io/library/golang:1.27-alpine
+    working_dir: /src
+    environment:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+      TORDEX_TEST_DATABASE_URL: postgres://${POSTGRES_USER:-tordex}:${POSTGRES_PASSWORD:-tordex}@postgres:5432/${POSTGRES_DB:-tordex}?sslmode=disable
+    volumes:
+      - .:/src:z
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+
+volumes:
+  pgdata:
+  prowlarr-config:
+  gomod:
+  gocache:
