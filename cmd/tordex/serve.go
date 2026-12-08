@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
+	"github.com/tordex/tordex/internal/jobs"
+	"github.com/tordex/tordex/internal/meta"
 	"github.com/tordex/tordex/internal/obs"
 	"github.com/tordex/tordex/internal/store"
 )
@@ -48,10 +51,30 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		log.Info("applied migration", "version", m.Version, "source", m.Source)
 	}
 
+	queue := jobs.NewQueue(db.Pool)
+	metaSvc := meta.New(db, cfg.TMDBAPIKey, version, log)
+	runner := &jobs.Runner{Queue: queue, Handlers: jobHandlers(metaSvc), Log: log}
+	var workers sync.WaitGroup
+	if cfg.Has(config.RoleIngest) {
+		workers.Go(func() {
+			if err := runner.Run(ctx); err != nil {
+				log.Error("job runner stopped", "err", err)
+			}
+		})
+	}
+	// Stop and drain the workers on every return path (stop cancels ctx even
+	// when the HTTP server failed on its own).
+	defer func() { stop(); workers.Wait() }()
+
 	mux := http.NewServeMux()
 	obs.Register(mux, obs.NewRegistry(version), db, version, log)
 	if cfg.Has(config.RoleAPI) {
-		(&addon.Server{PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log}).Register(mux)
+		(&addon.Server{
+			PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log,
+			Store: db, Trackers: cfg.Trackers, Jobs: queue, Wake: runner.Wake,
+			// Searches need the Torznab job handler from Phase 3.
+			SearchEnabled: false,
+		}).Register(mux)
 	}
 
 	srv := &http.Server{

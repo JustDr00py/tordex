@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tordex/tordex/internal/store"
 )
 
 // Server holds what the addon handlers need.
@@ -15,10 +17,22 @@ type Server struct {
 	Version   string
 	Password  string // TORDEX_ADDON_PASSWORD; "" = open
 	Log       *slog.Logger
+
+	Store         *store.Store
+	Trackers      []string // added to streams as tracker: sources
+	Jobs          Enqueuer // nil = never enqueue
+	Wake          func()   // optional: nudge the in-process job runner
+	SearchEnabled bool     // a search source is configured; enqueue searches on a miss
+
+	cache *cache
 }
 
 // Register adds the addon routes to mux.
 func (s *Server) Register(mux *http.ServeMux) {
+	if s.cache == nil {
+		s.cache = newCache(10000)
+	}
+	mux.HandleFunc("GET /{cfg}/stream/{type}/{id}", s.withConfig(s.stream))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/configure", http.StatusFound)
 	})

@@ -47,13 +47,13 @@ func (s *Service) Kitsu(ctx context.Context, kitsuID int) (*KitsuTitle, error) {
 		return nil, err
 	}
 	if cached != nil && s.now().Sub(cached.FetchedAt) < s.TTL {
-		return kitsuFromRow(cached)
+		return KitsuFromRow(cached)
 	}
 	k, err := s.fetchKitsu(ctx, kitsuID)
 	if err != nil {
 		if cached != nil && !errors.Is(err, ErrNotFound) {
 			s.Log.Warn("kitsu refresh failed; using stale cache", "kitsu", kitsuID, "err", err)
-			out, cerr := kitsuFromRow(cached)
+			out, cerr := KitsuFromRow(cached)
 			if cerr == nil {
 				out.Stale = true
 			}
@@ -116,7 +116,9 @@ func (s *Service) fetchKitsu(ctx context.Context, kitsuID int) (*KitsuTitle, err
 	return k, nil
 }
 
-func kitsuFromRow(r *store.KitsuTitle) (*KitsuTitle, error) {
+// KitsuFromRow decodes a cached kitsu_titles row (for readers that must not
+// call upstream, like the addon request path).
+func KitsuFromRow(r *store.KitsuTitle) (*KitsuTitle, error) {
 	k := &KitsuTitle{KitsuID: r.KitsuID, IMDbID: r.IMDbID, Name: r.Title, Aliases: r.Aliases, Year: r.Year}
 	if len(r.Episodes) > 0 {
 		if err := json.Unmarshal(r.Episodes, &k.Episodes); err != nil {

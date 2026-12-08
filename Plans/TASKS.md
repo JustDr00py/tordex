@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 2 (Stremio addon). Next: the stream endpoint + `internal/rank` + stream format.
+**Current phase:** 2 (Stremio addon). Next: the p95 benchmark (100k fixture torrents); the rest of the miss handling comes with Phase 3.
 
 ---
 
@@ -29,12 +29,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Phase 2: Stremio addon (serving)
 - [x] `/manifest.json`, `/{cfg}/manifest.json`, CORS (incl. OPTIONS preflight)
 - [x] Config encode/decode (base64url JSON, short keys, strict decoding), plus a minimal config page that produces the install URL (`/configure`, `/{cfg}/configure` prefilled; built client-side, no external assets, strict CSP)
-- [ ] `/{cfg}/stream/{movie|series}/{id}.json` reading from the DB only, with an in-process cache
-- [ ] `internal/rank`: sorting, filtering, duplicate removal, stream titles (resolution, size, seeders, source)
-- [ ] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`
-- [ ] Stream object format per TDD §3.3 (Torrentio-style `name`/`description`, `behaviorHints.filename`, `videoSize`, `bingeGroup`, tracker `sources`) + golden-file tests
+- [x] `/{cfg}/stream/{movie|series}/{id}.json` reading from the DB only, with an in-process cache (10 min, empty answers 1 min; `kitsu:` ids mapped from cached `kitsu_titles` only)
+- [x] `internal/rank`: sorting, filtering, duplicate removal (stream titles are built in `addon.BuildStreams`)
+- [~] Enqueue a search job on a miss or stale results; optional `TORDEX_WAIT_FOR_MISS_MS`. Misses enqueue a deduplicated `search` job, but `SearchEnabled` stays false in `serve` until the Torznab handler exists (Phase 3). Not done yet: stale-result refresh and `WAIT_FOR_MISS`
+- [x] Stream object format per TDD §3.3 (Torrentio-style `name`/`description`, `behaviorHints.filename`, `videoSize`, `bingeGroup`, tracker `sources`) + golden-file tests (`internal/addon/testdata/streams.golden.json`, `go test ./internal/addon -update`)
 - [x] Manifest: `idPrefixes` `tt`/`kitsu`, `configurable: true` (`configurationRequired` when a password is set)
-- [ ] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams)
+- [x] Config option `debrid: none` → plain infoHash streams (default when used behind AIOStreams). Other providers are accepted in the config but return P2P streams until the Phase 6 play endpoint
 - [x] Redact the config part of URLs from access logs (`addon.Middleware`, `RedactPath`)
 - [ ] Benchmark: p95 < 50 ms with 100k fixture torrents
 
@@ -78,6 +78,18 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 2 stream endpoint
+- **Done:**
+  - `store.StreamCandidates`: one query over matches + torrents + files + parsed; whole-season rows are excluded.
+  - `internal/rank`: hides confidence < 0.5, CAM unless enabled, and resolutions outside the filter. Sorts preferred languages first (multi next), then quality (resolution bucket → source → log2 seeders → size), seeders or size, with deterministic ties.
+  - `addon.BuildStreams` produces the TDD §3.3 format; golden file `internal/addon/testdata/streams.golden.json`.
+  - TTL cache: a hit reports the TTL the entry was stored with.
+  - `kitsu:ID[:EP]` is mapped from the DB; a missing mapping queues a deduplicated `kitsu` job.
+  - `serve` starts `jobs.Runner` (role `ingest`) with the `kitsu` handler (`cmd/tordex/workers.go`). The addon wakes the runner on enqueue. Shutdown cancels and drains the workers on every path.
+  - Checked live in the container: a kitsu:1:26 miss queued a job, the worker fetched the real mapping in under 3 s, the stream was served once the 60 s empty-answer cache ran out, and SIGTERM exited 0.
+- **Next:** benchmark (p95 < 50 ms with 100k fixture torrents), then Phase 3 (the Torznab handler turns on `SearchEnabled`; add stale-result refresh and `WAIT_FOR_MISS`).
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 2 manifest, config, config page
 - **Done:** `internal/addon`. `Config` (short JSON keys: d, k, r, cam, s, n, l, p) with `Encode`/`DecodeConfig` (base64url, at most 2 KB, unknown fields rejected, validated) and defaults (debrid none, sort quality, 50 streams). Routes `/manifest.json`, `/{cfg}/manifest.json`, `/configure`, `/{cfg}/configure`, and `/` redirecting to `/configure`. `TORDEX_ADDON_PASSWORD` is checked in constant time on every `{cfg}` route; the bare manifest is still served with `configurationRequired: true`. `Middleware` handles CORS and the access log with `/{cfg}/…` redacted. The manifest version comes from the build version (`dev` → `0.0.0`). Wired into `serve` when the `api` role is enabled. Checked live in the container: the access log has no config, and a URL built by the page's JS (non-ASCII key) decodes in Go.
