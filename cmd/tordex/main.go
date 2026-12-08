@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 )
 
@@ -24,6 +25,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return serve(getenv, stderr)
 	case "migrate":
 		return migrateCmd(getenv, stdout, stderr)
+	case "reparse":
+		return reparseCmd(args[1:], getenv, stdout, stderr)
 	case "healthcheck":
 		return healthcheck(getenv, stderr)
 	case "version", "--version", "-v":
@@ -45,9 +48,21 @@ func usage(w io.Writer) {
 Commands:
   serve        run the addon API and background workers (default)
   migrate      apply database migrations
+  reparse      re-run the parser and matcher on torrents from older versions
+               (flags: -all, -batch N, -concurrency N)
   healthcheck  exit 0 if the local server answers /healthz (for container healthchecks)
   version      print the version
 
 Configuration is read from TORDEX_* environment variables; see .env.example.
 `)
+}
+
+// logLevel reads TORDEX_LOG_LEVEL for commands that don't load the full
+// configuration; invalid values fall back to info.
+func logLevel(getenv func(string) string) slog.Level {
+	var l slog.Level
+	if err := l.UnmarshalText([]byte(getenv("TORDEX_LOG_LEVEL"))); err != nil {
+		return slog.LevelInfo
+	}
+	return l
 }

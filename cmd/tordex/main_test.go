@@ -78,6 +78,8 @@ func TestRunCommands(t *testing.T) {
 		{[]string{"version"}, 0, "dev", ""},
 		{[]string{"help"}, 0, "Usage: tordex", ""},
 		{[]string{"migrate"}, 1, "", "TORDEX_DATABASE_URL is required"},
+		{[]string{"reparse"}, 1, "", "TORDEX_DATABASE_URL is required"},
+		{[]string{"reparse", "-bogus"}, 2, "", "flag provided but not defined"},
 		{[]string{"bogus"}, 2, "", `unknown command "bogus"`},
 		{[]string{"serve"}, 1, "", "TORDEX_PUBLIC_URL is required"},
 	}

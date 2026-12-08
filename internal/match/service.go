@@ -66,6 +66,9 @@ func (s *Service) MatchTorrent(ctx context.Context, h store.InfoHash, hint strin
 	if err := s.Store.ReplaceMatches(ctx, h, best); err != nil {
 		return Result{}, err
 	}
+	if err := s.Store.MarkMatched(ctx, h, Version); err != nil {
+		return Result{}, err
+	}
 	s.Log.Debug("matched torrent", "infohash", h.String(), "imdb", bestID, "matches", len(best), "hint", hint)
 	return Result{IMDbID: bestID, Matches: len(best)}, nil
 }

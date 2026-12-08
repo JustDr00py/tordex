@@ -16,8 +16,11 @@ help: ## show targets
 build: ## build the tordex image
 	$(COMPOSE) build tordex
 
-up: ## start postgres + tordex in the background
-	$(COMPOSE) up -d --build
+up: build ## (re)build and start postgres + tordex in the background
+	$(COMPOSE) up -d postgres
+	# podman-compose keeps a running container on its old image even after a
+	# rebuild, so recreate tordex explicitly (postgres is left alone).
+	$(COMPOSE) up -d --no-deps --force-recreate tordex
 
 down: ## stop the stack (keeps volumes)
 	$(COMPOSE) down

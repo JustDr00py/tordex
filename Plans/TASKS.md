@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 1 (Storage and core domain). Next: `tordex reparse`.
+**Current phase:** 1 is done except the real-name corpus, which waits for Phase 3 data. Next: Phase 2 (Stremio addon).
 
 ---
 
@@ -24,7 +24,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [~] Parser test corpus `internal/parse/testdata/names.jsonl` (≥ 500 real release names). Harness done; 134 hand-written cases in common real-world naming styles. Still needs real names from a DMM hashlist or Prowlarr dump (Phase 3), then fix what they expose
 - [x] `internal/meta`: Cinemeta client + DB cache; optional TMDB; Kitsu mapping (via the anime-kitsu addon; new `kitsu_titles` table, migration 00002)
 - [x] `internal/match`: torrent/file → imdb/season/episode with confidence score; tests for season packs and multi-episode files
-- [ ] `tordex reparse` command (rerun the parser and matcher when their versions change)
+- [x] `tordex reparse` command (rerun the parser and matcher when their versions change); flags `-all`, `-batch`, `-concurrency`
 
 ## Phase 2: Stremio addon (serving)
 - [ ] `/manifest.json`, `/{cfg}/manifest.json`, CORS
@@ -78,6 +78,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 1 `tordex reparse`
+- **Done:** migration 00003 adds `parsed.matcher_version`, so torrents that matched nothing are also retried after a matcher bump. `MatchTorrent` records it via `store.MarkMatched`. `store.StaleTorrents` pages by infohash and returns each torrent's best current match as its hint. `match.Service.Reparse` runs a worker pool per batch, skips and logs failures (they stay outdated, so the next run retries them) and stops cleanly on cancel. The CLI `tordex reparse [-all] [-batch N] [-concurrency N]` needs only `TORDEX_DATABASE_URL` (and the optional TMDB key), migrates first, and exits 0 when done, 1 on failures, 130 when interrupted. Checked in the real container: a test torrent matched tt0903747 S5E14 at 0.95; a second run did nothing.
+- **Fixed:** `make up` didn't replace the running tordex container after a rebuild on podman-compose. It now builds, starts postgres, then force-recreates only tordex.
+- **Next:** Phase 2, starting with `/manifest.json` + CORS and the config encoding. The job runner (`internal/jobs`) gets wired into `serve` with the first job kind (search on a miss).
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 1 matcher (`internal/match`)
 - **Done:** `match.Score(Input, *meta.Title) []store.Match` is pure scoring. It handles movies (files unknown, a single file, extras where the largest file wins, collections where the file named for the movie wins), episodes, multi-episode files, season packs with files (season from the file name, its folder, or the torrent name), packs without files (whole-season rows with episode NULL), "Complete" packs, anime absolute numbers (counted through regular seasons), and daily shows by air date. Confidence = title similarity (Levenshtein on normalized names and aliases, also compared without spaces; a country/year suffix scores 0.9) × year factor (wrong year 0.25, which drops remakes even when hinted). Episodes Cinemeta doesn't list yet get ×0.7. `match.Service.MatchTorrent(ctx, hash, hint)` parses, saves `parsed`, uses the hinted title or the top 3 Cinemeta search hits ranked by name and year (`meta.Service.Search`, new), then replaces the torrent's matches. 22 table cases + a DB integration test. One-off live check: 6/6 real names matched correctly.
