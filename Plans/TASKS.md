@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 7 (hardening and ops). Metrics and compose hardening are done; next: the optional Caddy proxy.
+**Current phase:** 7 (hardening and ops). Metrics, compose hardening, Caddy and the AIOStreams snippet are done; next: the AIOStreams compatibility test.
 
 ---
 
@@ -67,8 +67,8 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Phase 7: Hardening and ops
 - [x] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON (`deploy/grafana/tordex-dashboard.json`, `deploy/prometheus.yml`)
 - [x] Read-only root filesystem, resource limits, restart policies in compose (plus `cap_drop: ALL`, `pids_limit` and Postgres `shm_size`; limits can be set in `.env`)
-- [ ] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative
-- [ ] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex
+- [x] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative. Tested on 8443 with an internal cert: proxies, `/metrics` returns 404, no access log
+- [x] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex (`deploy/aiostreams.compose.yml`; env vars checked against the AIOStreams docs)
 - [ ] AIOStreams compatibility test: add Tordex as a custom addon and check resolution, size and seeders are parsed and results return within its timeout
 - [ ] Multi-arch image build (amd64/arm64) via buildx
 - [ ] Comparison script: Tordex vs Torrentio on 50 IMDb IDs (latency, stream count)
@@ -94,7 +94,11 @@ Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / N
   - Memory/CPU limits: Tordex 1 GB / 2 CPUs, the DHT crawler likewise, Postgres 2 GB / 2 CPUs with 256 MB shm.
   - `pids_limit` 512 and `cap_drop: ALL` on both Tordex containers.
   - All of it is confirmed applied with `podman inspect`. Under crawl load, with a full queue, the DHT container used 34 MB.
-- **Next:** the optional Caddy proxy.
+- **Then:** Caddy and AIOStreams.
+  - The `caddy` service (profile `proxy`) uses `deploy/Caddyfile`. It keeps no access log, returns 404 for `/metrics`, drops all capabilities except `NET_BIND_SERVICE`, and its ports can be set in `.env`.
+  - The README now covers HTTPS (including rootless Podman ports and Cloudflare Tunnel), AIOStreams and monitoring.
+  - `deploy/aiostreams.compose.yml` needs only `BASE_URL` and `SECRET_KEY`, per the AIOStreams docs.
+- **Next:** the AIOStreams compatibility test.
 
 ### 2026-12-09: Phase 6 debrid cache checks and play route
 - **Done:**

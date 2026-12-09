@@ -2,7 +2,7 @@
 
 Self-hosted Stremio torrent indexer and stream addon, built to be fast (it answers every request from its own database) and reliable (its sources are DHT, DMM hashlists and Torznab, which don't depend on any one website staying up). Works directly in Stremio or as a custom addon in AIOStreams.
 
-> Status: early development (Phase 0). See `Plans/TASKS.md`.
+> Status: early development. See `Plans/TASKS.md`.
 
 ## Quick start
 
@@ -14,6 +14,52 @@ make up                   # builds the image, starts postgres + tordex
 curl http://127.0.0.1:7000/healthz
 curl http://127.0.0.1:7000/readyz
 ```
+
+## HTTPS
+
+Stremio only installs addons over HTTPS (except on localhost). There are two options.
+
+**Bundled Caddy** (automatic Let's Encrypt certificates). Point a domain at this host, open ports 80 and 443, then:
+
+```sh
+# .env
+TORDEX_DOMAIN=tordex.example.com
+TORDEX_PUBLIC_URL=https://tordex.example.com
+COMPOSE_PROFILES=proxy
+```
+
+and `make up`. Caddy keeps no access log and answers `/metrics` with 404, because addon URLs contain users' configs and debrid keys.
+
+Rootless Podman can't bind ports below 1024. Either allow it (`sudo sysctl net.ipv4.ip_unprivileged_port_start=80`, made permanent in `/etc/sysctl.d/`), or set `CADDY_HTTP_PORT=8080` and `CADDY_HTTPS_PORT=8443` and forward 80/443 to those ports on your router.
+
+**Cloudflare Tunnel** (no open ports and no certificate to manage). Create a tunnel in the Cloudflare dashboard with a public hostname that points to `http://tordex:7000`, then add this to the compose file:
+
+```yaml
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    restart: unless-stopped
+```
+
+Set `TORDEX_PUBLIC_URL=https://<that hostname>`. Cloudflare terminates TLS, so it can see request paths, which contain users' configs. Use Caddy if that matters to you.
+
+## Using it with AIOStreams
+
+Tordex works as a custom addon in AIOStreams. Pick debrid **none** on Tordex's `/configure` page so AIOStreams does the debrid lookups itself, then paste the manifest URL into AIOStreams (Sources → Addons → Custom addon).
+
+To run AIOStreams next to Tordex on the same network, set `AIOSTREAMS_SECRET_KEY` (from `openssl rand -hex 32`) in `.env`, then:
+
+```sh
+docker compose -f docker-compose.yml -f deploy/aiostreams.compose.yml up -d
+```
+
+and use the internal address `http://tordex:7000/<config>/manifest.json` in AIOStreams. See `deploy/aiostreams.compose.yml` for details.
+
+## Monitoring
+
+`/metrics` serves Prometheus metrics (`tordex_*`). `deploy/prometheus.yml` is an example scrape config, and `deploy/grafana/tordex-dashboard.json` is a dashboard you can import. The DHT crawler (`make up-dht`) serves its metrics on `127.0.0.1:7001`.
 
 ## Development
 

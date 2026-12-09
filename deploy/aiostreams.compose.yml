@@ -1,0 +1,35 @@
+# Self-hosted AIOStreams next to Tordex, on the same compose network.
+#
+#   docker compose -f docker-compose.yml -f deploy/aiostreams.compose.yml up -d
+#
+# Then open http://127.0.0.1:3000/stremio/configure → Sources → Addons →
+# "Custom addon" and paste Tordex's manifest URL using the internal name:
+#
+#   http://tordex:7000/<your config>/manifest.json
+#
+# (copy <your config> from Tordex's /configure page; choose debrid "none" so
+# AIOStreams does the debrid lookups itself). AIOStreams allows private
+# addresses like this by default (ALLOW_PRIVATE_URLS=true); set it to false
+# if your instance is public. Its default per-addon timeout (7 s) is plenty:
+# Tordex answers from its own database.
+services:
+  aiostreams:
+    image: ghcr.io/viren070/aiostreams:latest
+    environment:
+      # Public URL of AIOStreams (with the port unless behind a proxy).
+      BASE_URL: ${AIOSTREAMS_BASE_URL:-http://127.0.0.1:3000}
+      # 64 hex characters (openssl rand -hex 32). Never change it after the
+      # first run: saved configs are encrypted with it. Required.
+      SECRET_KEY: ${AIOSTREAMS_SECRET_KEY:?set AIOSTREAMS_SECRET_KEY in .env (openssl rand -hex 32)}
+    volumes:
+      - aiostreams-data:/app/data
+    ports:
+      - "${AIOSTREAMS_PORT:-3000}:3000"
+    depends_on:
+      - tordex
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  aiostreams-data:

@@ -1,0 +1,15 @@
+# HTTPS for Tordex (compose profile "proxy"). Caddy gets a certificate from
+# Let's Encrypt automatically: TORDEX_DOMAIN must resolve to this host, and
+# ports 80 and 443 must be reachable from the internet.
+{$TORDEX_DOMAIN} {
+	encode zstd gzip
+
+	# No access log on purpose: addon URLs contain users' configs, which can
+	# hold debrid keys. (Caddy logs no requests unless a `log` directive is set.)
+
+	# Metrics stay private (scrape tordex:7000 from inside the network).
+	@metrics path /metrics /metrics/*
+	respond @metrics 404
+
+	reverse_proxy tordex:7000
+}
