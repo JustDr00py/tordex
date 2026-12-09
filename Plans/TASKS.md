@@ -79,6 +79,16 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: Uncached streams marked "download" (17 torrents queued in TorBox)
+- **What happened:** one play in Blockbustr queued 17 torrents in the user's TorBox account.
+  - **Cause:** Blockbustr counts any stream with a URL as cached unless it is tagged `[TB download]` (Torrentio's convention). It tests every stream it thinks is cached, and Tordex tagged uncached streams `[TB]`. So each test opened a play link and added an uncached torrent, which TorBox queued, since the account's active slots were full. Several were added twice.
+- **Done:**
+  - **Tags:** for providers with a cache check (TorBox, Offcloud), streams not known to be cached (a miss, or a check still running) are tagged `[TB download]`. Providers without a check keep `[RD]`.
+  - **Account full:** after a queued reply, `addon.Debrid` refuses that account's adds of torrents not known to be cached for 10 minutes (`debridFullPause`) without calling the provider. Known-cached ones still go through.
+  - **File choice:** `selectFile` with file index -1 picks the largest video file, or the only video file when sizes are unknown. This fixes "file index required for 2 files".
+  - **Blockbustr:** its cached Tordex stream lists were cleared again.
+- **Tests:** stream tags; the pause (one provider call for three plays; other accounts unaffected); largest-video choice, including the no-sizes cases.
+
 ### 2026-12-09: Release script
 - **Done:** `scripts/release.sh`.
   - **Checks:** must be on main, clean, and in step with origin.

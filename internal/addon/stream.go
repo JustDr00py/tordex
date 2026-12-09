@@ -208,7 +208,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		return cmp.Compare(b2i(cached[b.InfoHash]), b2i(cached[a.InfoHash]))
 	})
 	ranked = limit(ranked, cfg.Max)
-	streams := DebridStreams(BuildStreams(ranked, nil), ranked, cached, s.PublicURL+"/"+cfg.Encode()+"/play", providerCode[cfg.Debrid])
+	streams := DebridStreams(BuildStreams(ranked, nil), ranked, cached, s.PublicURL+"/"+cfg.Encode()+"/play", providerCode[cfg.Debrid], probesCache[cfg.Debrid])
 	if checking {
 		// Answers are on their way: don't keep this response long.
 		s.respondTTL(w, key, searchKey, streams, debridPendingTTL)
@@ -238,12 +238,22 @@ func b2i(b bool) int {
 // DebridStreams turns P2P streams into play links (TDD §3.2) and marks the
 // ones cached on the user's debrid service with ⚡ ("[TB⚡] Tordex"); the
 // others get "[TB]", Torrentio-style, so AIOStreams can parse both.
-func DebridStreams(streams []Stream, cands []store.Candidate, cached map[store.InfoHash]bool, playBase, code string) []Stream {
+//
+// Tags follow Torrentio's convention, which Blockbustr and AIOStreams read:
+// "[TB⚡]" cached, "[TB download]" not cached. With a provider whose cache
+// can be checked (probes), a stream not known to be cached (a miss, or a
+// check still running) is marked "download": a client that treats unmarked
+// links as playable would otherwise open them, adding uncached torrents to
+// the user's account. Providers without a check get a plain "[RD]".
+func DebridStreams(streams []Stream, cands []store.Candidate, cached map[store.InfoHash]bool, playBase, code string, probes bool) []Stream {
 	for i := range streams {
 		c := cands[i]
 		tag := "[" + code + "]"
-		if cached[c.InfoHash] {
+		switch {
+		case cached[c.InfoHash]:
 			tag = "[" + code + "⚡]"
+		case probes:
+			tag = "[" + code + " download]"
 		}
 		st := &streams[i]
 		st.Name = tag + " " + st.Name

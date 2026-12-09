@@ -96,7 +96,7 @@ func TestSelectFile(t *testing.T) {
 		{name: "multi-file positional is unsafe", req: ResolveRequest{FileIdx: 1}, wantErr: true},
 		{name: "missing path never falls back", req: ResolveRequest{FileIdx: 0, FilePath: "missing.mkv"}, wantErr: true},
 		{name: "ambiguous basename", req: ResolveRequest{FilePath: "Episode2.mkv", FileSize: 200}, wantErr: true},
-		{name: "unspecified multiple", req: ResolveRequest{FileIdx: -1}, wantErr: true},
+		{name: "unspecified multiple: largest video", req: ResolveRequest{FileIdx: -1}, wantID: "42"},
 		{name: "out of range", req: ResolveRequest{FileIdx: 3}, wantErr: true},
 		{name: "below range", req: ResolveRequest{FileIdx: -2}, wantErr: true},
 	}
@@ -110,6 +110,19 @@ func TestSelectFile(t *testing.T) {
 				t.Errorf("selected ID = %q, want %q", got.ID, test.wantID)
 			}
 		})
+	}
+	// Unspecified file without sizes: only a lone video file is certain.
+	noSizes := []remoteFile{{ID: "n", Path: "M/info.nfo"}, {ID: "v", Path: "M/movie.mkv"}}
+	if got, err := selectFile(noSizes, ResolveRequest{FileIdx: -1}); err != nil || got.ID != "v" {
+		t.Errorf("lone video = %+v, %v", got, err)
+	}
+	twoVideos := []remoteFile{{ID: "a", Path: "M/sample.mkv"}, {ID: "b", Path: "M/movie.mkv"}}
+	if _, err := selectFile(twoVideos, ResolveRequest{FileIdx: -1}); err == nil {
+		t.Error("two videos without sizes picked one")
+	}
+	withSample := []remoteFile{{ID: "s", Path: "M/Sample/sample.mkv", Size: 50}, {ID: "m", Path: "M/movie.mkv", Size: 5000}, {ID: "x", Path: "M/extras.zip", Size: 9000}}
+	if got, err := selectFile(withSample, ResolveRequest{FileIdx: -1}); err != nil || got.ID != "m" {
+		t.Errorf("largest video = %+v, %v", got, err)
 	}
 	got, err := selectFile(files[:1], ResolveRequest{FileIdx: -1})
 	if err != nil || got.ID != "81" {

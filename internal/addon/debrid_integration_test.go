@@ -119,7 +119,7 @@ func TestDebridStreamsAndPlay(t *testing.T) {
 	// First request: nothing known yet, rank order, a check starts and
 	// the response is cached only briefly.
 	ss, cc := get(tb)
-	if names(ss) != "[TB] Tordex/a [TB] Tordex/b [TB] Tordex/c" || cc != "public, max-age=30" {
+	if names(ss) != "[TB download] Tordex/a [TB download] Tordex/b [TB download] Tordex/c" || cc != "public, max-age=30" {
 		t.Fatalf("first: %q %q", names(ss), cc)
 	}
 	if ss[0].InfoHash != "" || ss[0].Sources != nil || !strings.HasPrefix(ss[0].URL, "http://x/"+tb.Encode()+"/play/") {
@@ -129,7 +129,7 @@ func TestDebridStreamsAndPlay(t *testing.T) {
 	// Second: the cached one (b) comes first with ⚡; no re-check of
 	// answered hashes, and the unknown one isn't re-checked within the retry window.
 	ss, cc = get(tb)
-	if names(ss) != "[TB⚡] Tordex/b [TB] Tordex/a [TB] Tordex/c" || cc != "public, max-age=600" {
+	if names(ss) != "[TB⚡] Tordex/b [TB download] Tordex/a [TB download] Tordex/c" || cc != "public, max-age=600" {
 		t.Errorf("second: %q %q", names(ss), cc)
 	}
 	fake.mu.Lock()

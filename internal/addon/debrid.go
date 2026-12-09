@@ -63,6 +63,7 @@ type Debrid struct {
 	links    map[string]linkEntry // hashed key+file → resolved link
 	resolveQ map[string]*resolveCall
 	limited  map[string]time.Time // hashed provider+key → no adds until
+	full     map[string]time.Time // hashed provider+key → no uncached adds until
 }
 
 type linkEntry struct {
@@ -84,6 +85,7 @@ func (d *Debrid) init() {
 		d.links = map[string]linkEntry{}
 		d.resolveQ = map[string]*resolveCall{}
 		d.limited = map[string]time.Time{}
+		d.full = map[string]time.Time{}
 		if d.NewClient == nil {
 			opts := d.Options
 			d.NewClient = func(p, k string) (debrid.Client, error) { return debrid.New(debrid.Provider(p), k, opts) }
@@ -193,6 +195,12 @@ func (e *RateLimitedError) Error() string {
 	return "debrid service rate-limited this account until " + e.Until.UTC().Format(time.RFC3339)
 }
 
+// debridFullPause: after the provider queued a torrent (the account's
+// active downloads are at the limit), torrents not known to be cached
+// aren't added for this long, so a burst of plays or probes doesn't fill
+// the account's queue.
+const debridFullPause = 10 * time.Minute
+
 const (
 	rateLimitDefault  = time.Minute // when the 429 gives no Retry-After
 	rateLimitMax      = time.Hour
@@ -279,6 +287,14 @@ func (d *Debrid) runResolve(lk string, call *resolveCall, provider, key string, 
 		d.Metrics.resolve(provider, "rate_limited")
 		return
 	}
+	d.mu.Lock()
+	fullUntil := d.full[acct]
+	d.mu.Unlock()
+	if time.Now().Before(fullUntil) && !d.knownCached(provider, req.InfoHash) {
+		call.err = debrid.ErrQueued
+		d.Metrics.resolve(provider, "queued")
+		return
+	}
 	c, err := d.NewClient(provider, key)
 	if err != nil {
 		call.err = err
@@ -288,6 +304,13 @@ func (d *Debrid) runResolve(lk string, call *resolveCall, provider, key string, 
 	if wait, ok := rateLimitWait(call.err); ok && wait <= rateLimitRetryMax {
 		time.Sleep(wait)
 		call.url, call.err = c.Resolve(context.Background(), req)
+	}
+	if errors.Is(call.err, debrid.ErrQueued) {
+		d.mu.Lock()
+		d.full[acct] = time.Now().Add(debridFullPause)
+		d.mu.Unlock()
+		d.Metrics.resolve(provider, "queued")
+		return
 	}
 	if wait, ok := rateLimitWait(call.err); ok {
 		until := time.Now().Add(wait)
@@ -359,4 +382,15 @@ func (d *Debrid) PruneLoop(ctx context.Context) {
 func accountID(provider, key string) string {
 	sum := sha256.Sum256([]byte(provider + "\x00" + key))
 	return hex.EncodeToString(sum[:])
+}
+
+// knownCached reports whether the stored check says h is cached for provider.
+func (d *Debrid) knownCached(provider string, h store.InfoHash) bool {
+	if d.Store == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	states, err := d.Store.DebridCacheStates(ctx, provider, []store.InfoHash{h}, time.Now())
+	return err == nil && states[h]
 }

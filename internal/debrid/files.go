@@ -43,6 +43,22 @@ func selectFile(files []remoteFile, req ResolveRequest) (remoteFile, error) {
 		if len(files) == 1 {
 			return files[0], nil
 		}
+		// File unknown (no stored file list): the largest video file, as
+		// Torrentio does. Without sizes only a lone video file is certain.
+		var best *remoteFile
+		videos := 0
+		for i := range files {
+			if !videoExt[strings.ToLower(path.Ext(files[i].Path))] {
+				continue
+			}
+			videos++
+			if best == nil || files[i].Size > best.Size {
+				best = &files[i]
+			}
+		}
+		if best != nil && (videos == 1 || best.Size > 0) {
+			return *best, nil
+		}
 		return remoteFile{}, fmt.Errorf("file index required for %d files", len(files))
 	}
 	if len(files) != 1 {
@@ -57,4 +73,9 @@ func selectFile(files []remoteFile, req ResolveRequest) (remoteFile, error) {
 func normalizePath(p string) string {
 	p = path.Clean(strings.ReplaceAll(p, "\\", "/"))
 	return strings.TrimLeft(p, "/")
+}
+
+var videoExt = map[string]bool{
+	".mkv": true, ".mp4": true, ".avi": true, ".m4v": true, ".mov": true, ".wmv": true,
+	".ts": true, ".m2ts": true, ".webm": true, ".mpg": true, ".mpeg": true, ".flv": true,
 }
