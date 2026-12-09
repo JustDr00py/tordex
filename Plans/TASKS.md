@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 7 (hardening and ops). Metrics, compose hardening, Caddy and the AIOStreams snippet are done; next: the AIOStreams compatibility test.
+**Current phase:** 7 (hardening and ops). Everything except the AIOStreams compatibility test is done. That test needs a running AIOStreams configured through its web UI. Next: coverage (see the 2026-12-09 comparison).
 
 ---
 
@@ -71,13 +71,34 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex (`deploy/aiostreams.compose.yml`; env vars checked against the AIOStreams docs)
 - [ ] AIOStreams compatibility test: add Tordex as a custom addon and check resolution, size and seeders are parsed and results return within its timeout
 - [x] Multi-arch image build (amd64/arm64) via buildx: `make image-multiarch` (buildx, or `podman build --manifest`). The build stage cross-compiles, so no QEMU is needed. Checked locally: the manifest has both arches, and the arm64 image holds a static aarch64 binary
-- [ ] Comparison script: Tordex vs Torrentio on 50 IMDb IDs (latency, stream count)
+- [x] Comparison script: Tordex vs Torrentio on 50 IMDb IDs (latency, stream count): `scripts/compare.py`, which also reports infohash overlap
 - [x] GitHub Actions CI running `make ci` in the dev container (`.github/workflows/ci.yml`: ci, integration and multiarch jobs). Not run yet: the repo has no GitHub remote
 
 ---
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-09: Phase 7 multi-arch, CI, comparison with Torrentio
+- **Done:**
+  - `make image-multiarch`: the build stage cross-compiles, so no QEMU is needed. I checked that the manifest has amd64 and arm64 and that the arm64 binary is aarch64.
+  - `.github/workflows/ci.yml` with three jobs: `make ci`, integration tests and the multi-arch build. Not run yet, because the repo has no GitHub remote.
+  - `scripts/compare.py` (standard library only).
+- **Comparison, 50 titles (35 films, 15 episodes)**, after each title's first-request search had run:
+
+  | | Tordex | Torrentio |
+  |---|---|---|
+  | Latency, median | 11 ms (3 ms repeat) | 129 ms |
+  | Latency, p95 | 21 ms | 320 ms |
+  | Streams per title, median | 134 | 425 |
+  | Titles with no streams | 0 | 0 |
+
+  Tordex also returned a median of 18% of Torrentio's torrents (by infohash). Before the searches had run, Tordex returned a median of 2 streams and 14 titles had none: the first request for a title only queues its local match.
+- **Coverage gap:** this is now the main weakness. Sources so far are DMM (750k torrents), DHT (a few hundred per hour) and one Torznab indexer that isn't usable at the moment ("no usable Prowlarr indexers"). Ideas:
+  - more Prowlarr public indexers;
+  - pre-matching popular titles before anyone asks (the popular refresh only covers titles that were already requested);
+  - checking match recall on titles with low overlap (Friends S1E1 2%, Se7en 2%, Game of Thrones S1E1 3%).
+- **Not done:** the AIOStreams compatibility test, which needs AIOStreams' configuration UI (a browser).
 
 ### 2026-12-09: Phase 7 metrics
 - **Done:**
