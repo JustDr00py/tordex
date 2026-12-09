@@ -26,7 +26,7 @@ func selectFile(files []remoteFile, req ResolveRequest) (remoteFile, error) {
 			if candidate != wanted && !strings.HasSuffix(candidate, "/"+wanted) && !strings.HasSuffix(wanted, "/"+candidate) {
 				continue
 			}
-			if req.FileSize > 0 && f.Size != req.FileSize {
+			if req.FileSize > 0 && f.Size > 0 && f.Size != req.FileSize { // 0 = provider didn't say
 				continue
 			}
 			matches = append(matches, f)

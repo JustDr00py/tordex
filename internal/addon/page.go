@@ -69,6 +69,7 @@ var pageTmpl = template.Must(template.New("configure").Parse(`<!DOCTYPE html>
     <option value="realdebrid">Real-Debrid</option>
     <option value="torbox">TorBox</option>
     <option value="alldebrid">AllDebrid</option>
+    <option value="offcloud">Offcloud</option>
   </select>
   <div id="keyrow">
     <label for="k">API key</label>

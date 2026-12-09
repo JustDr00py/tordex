@@ -79,6 +79,17 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: Offcloud debrid support
+- **Done:** `internal/debrid` Offcloud client.
+  - **Cache check:** `POST /cache`, so streams get `[OC⚡]` and background checks like TorBox.
+  - **Resolve:** add the magnet, poll its status, list the files. A single-file request falls back to its own `url`.
+  - **Auth:** the key is sent as `?key=` through a new `apiClient.keyParam`, and the in-body error forms are handled.
+  - **Matcher change:** `selectFile` no longer rejects a provider file of unknown size (0); Offcloud gives links only.
+  - **Addon:** `offcloud` added to the config, the configure page, the `OC` tag and `probesCache`.
+- **Tests:** offline `httptest`: cache batches and duplicates, errors staying unknown, key redaction, multi- and single-file resolve, error status, and a key-bearing link refused. Coverage 81.1%.
+- **Live (fake key):** Offcloud answered the cache check with HTTP 401 NOAUTH, which confirms the endpoint and the `?key=` auth. No real account has been used yet.
+- **Docs:** the public Offcloud docs are behind a login now. The endpoints follow Blockbustr's live-checked client (see `Plans/debrid-api-notes.md`).
+
 ### 2026-12-09: First request for a title returns streams (Blockbustr report)
 - **Problem:** in Blockbustr, searches showed no results. A title's first request found nothing stored, queued a search and answered empty. `TORDEX_WAIT_FOR_MISS_MS` was 0, and even its 2 s cap was shorter than a search: candidate query 3.6 s, then about 2,700 round trips. Searches also queued behind long background jobs, because all 4 runner slots were shared.
 - **Fixes:**

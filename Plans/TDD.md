@@ -8,7 +8,7 @@ Status: draft v1 · Last updated: 2026-12-08
 - A Stremio addon that returns streams for a movie or episode in **< 50 ms p95** (served from the local DB/cache).
 - **Reliable:** no single upstream source failing can take Tordex down or make it slow.
 - **Accurate:** match torrents to the right title, season and episode, including season packs and anime.
-- Supports **P2P** (magnet / infohash streams) and **debrid** (Real-Debrid, TorBox, AllDebrid) playback.
+- Supports **P2P** (magnet / infohash streams) and **debrid** (Real-Debrid, TorBox, AllDebrid, Offcloud) playback.
 - **Container-native:** builds, tests and runs fully in Docker or Podman.
 
 **Non-goals (v1)**
@@ -82,7 +82,7 @@ Tordex implements the standard Stremio addon protocol, so two ways of using it a
 }
 ```
 - Emoji markers (👤 seeders, 💾 size, ⚙️ source) match what AIOStreams' Torrentio-style parsing expects. A golden-file test keeps the format stable.
-- **Debrid mode in the config:** `debrid: none | realdebrid | torbox | alldebrid`.
+- **Debrid mode in the config:** `debrid: none | realdebrid | torbox | alldebrid | offcloud`.
   - `none` (**recommended behind AIOStreams**): return plain `infoHash` + `fileIdx` streams. AIOStreams (or StremThru) does the debrid lookup itself, so it isn't done twice.
   - A provider set: return `url: <public>/{cfg}/play/{hash}/{idx}` (debrid resolve, §3.2) and mark cached results with `⚡` in `name`.
 - **Speed budget:** AIOStreams drops addons that exceed its per-addon timeout (often 5–15 s). Tordex's DB-only request path (§3.1) keeps responses far below that; `TORDEX_WAIT_FOR_MISS_MS` must stay ≤ 2000.
@@ -171,7 +171,7 @@ Default sort: cached-on-debrid first (if a debrid service is configured), then r
 
 **Tracker scrape.** Every 30 min, refresh seeders for torrents that matched in the last 30 days, prioritising recently requested ones. UDP scrape (BEP 15) against a configurable list of open trackers.
 
-**Debrid cache checks.** Batched (up to 100 hashes per call where the API allows) and triggered when a title is requested with a debrid config. They run in the background in the API process, with that user's key, because keys exist only in addon URLs and are never stored. Only TorBox has a non-mutating probe. Real-Debrid and AllDebrid streams stay "unknown" until a play resolves them, and each successful resolve marks the torrent cached. Results stored in `debrid_cache` with a 24 h TTL (cached) or 6 h TTL (not cached). Provider APIs change (RD removed instant availability in late 2024), so each provider's check strategy sits behind the interface and can fall back to "unknown".
+**Debrid cache checks.** Batched (up to 100 hashes per call where the API allows) and triggered when a title is requested with a debrid config. They run in the background in the API process, with that user's key, because keys exist only in addon URLs and are never stored. Only TorBox and Offcloud have a non-mutating probe. Real-Debrid and AllDebrid streams stay "unknown" until a play resolves them, and each successful resolve marks the torrent cached. Results stored in `debrid_cache` with a 24 h TTL (cached) or 6 h TTL (not cached). Provider APIs change (RD removed instant availability in late 2024), so each provider's check strategy sits behind the interface and can fall back to "unknown".
 
 ## 8. Containers and deployment
 

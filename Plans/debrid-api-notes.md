@@ -25,3 +25,11 @@
 - status: `POST /v4.1/magnet/status` with `id` returns `statusCode`; 4 means ready.
 - files: `POST /v4/magnet/files` with `id[]` returns a tree of `files[]`: folders have `{n, e}`, files have `{n, s, l}`.
 - unlock: `POST /v4/link/unlock` with `link` returns `data.link`. If `delayed` is set, poll `/v4/link/delayed`.
+
+## Offcloud (added 2026-12-09)
+- **Docs:** offcloud.com/api is a login page since the "rebuilt from scratch" relaunch, so no public docs could be read. The endpoints follow the user's Blockbustr client (`internal/provider/offcloud`), which was checked against the live API for the cache check, add, status and explore, and references github.com/Offcloud/offcloud-api.
+- **Auth:** `?key=` only (no header). Errors arrive as `{"error"}` or `{"not_available"}`, sometimes with HTTP 200. A wrong key gives HTTP 401 `{"error":"NOAUTH","code":"unauthorized"}` (seen live).
+- **Cache check:** `POST /api/cache` with `hashes[]=…` returns `{"cachedItems":[hash…]}` (100 per call). No mutation, so cached streams get `[OC⚡]`.
+- **Add:** `POST /api/cloud` with `url=<magnet>` returns `{requestId, status, url}`.
+- **Status:** `POST /api/cloud/status` with `requestId` returns `{"status":{…}}`; `downloaded` means ready, and `error` or `canceled` means failed.
+- **Explore:** `GET /api/cloud/explore/{requestId}` returns an array of file links, with no sizes or ids. A single-file request answers with an error instead, and the request's own `url` is then the file.

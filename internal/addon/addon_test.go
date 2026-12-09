@@ -172,3 +172,14 @@ func TestSemver(t *testing.T) {
 		}
 	}
 }
+
+func TestOffcloudConfig(t *testing.T) {
+	c := Config{Debrid: DebridOffcloud, DebridKey: "k"}
+	c.Normalize()
+	if err := c.Validate(); err != nil || !c.UsesDebrid() || providerCode[c.Debrid] != "OC" || !probesCache[c.Debrid] {
+		t.Errorf("offcloud config: %v", err)
+	}
+	if err := (&Config{Debrid: DebridOffcloud}).Validate(); err == nil {
+		t.Error("offcloud without key accepted")
+	}
+}

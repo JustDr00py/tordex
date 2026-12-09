@@ -43,6 +43,7 @@ type apiClient struct {
 	apiKey   string
 	http     *http.Client
 	timeout  time.Duration
+	keyParam string // send the key as this query parameter instead of a Bearer header
 }
 
 type request struct {
@@ -64,8 +65,16 @@ func (c apiClient) do(ctx context.Context, r request, out any) error {
 		r.contentType = "application/x-www-form-urlencoded"
 	}
 	u := c.baseURL + r.path
-	if len(r.query) > 0 {
-		u += "?" + r.query.Encode()
+	query := r.query
+	if c.keyParam != "" {
+		query = url.Values{}
+		for k, v := range r.query {
+			query[k] = v
+		}
+		query.Set(c.keyParam, c.apiKey)
+	}
+	if len(query) > 0 {
+		u += "?" + query.Encode()
 	}
 	rctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -73,7 +82,9 @@ func (c apiClient) do(ctx context.Context, r request, out any) error {
 	if err != nil {
 		return redactError(fmt.Errorf("%s %s: %w", c.provider, r.operation, err), c.apiKey)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if c.keyParam == "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
 	if r.contentType != "" {
 		req.Header.Set("Content-Type", r.contentType)
 	}

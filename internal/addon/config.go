@@ -20,6 +20,7 @@ const (
 	DebridRealDebrid = "realdebrid"
 	DebridTorBox     = "torbox"
 	DebridAllDebrid  = "alldebrid"
+	DebridOffcloud   = "offcloud"
 )
 
 // Sort orders.
@@ -38,7 +39,7 @@ var Resolutions = []string{"2160p", "1440p", "1080p", "720p", "SD"}
 // Config is the per-user configuration carried in the addon URL. Field names
 // are short because the JSON ends up in the URL.
 type Config struct {
-	Debrid    string   `json:"d,omitempty"`   // none (default) | realdebrid | torbox | alldebrid
+	Debrid    string   `json:"d,omitempty"`   // none (default) | realdebrid | torbox | alldebrid | offcloud
 	DebridKey string   `json:"k,omitempty"`   // the user's debrid API key
 	Res       []string `json:"r,omitempty"`   // allowed resolutions; empty = all
 	ShowCam   bool     `json:"cam,omitempty"` // include CAM/TS/TC/SCR
@@ -74,7 +75,7 @@ func (c *Config) Validate() error {
 		if c.DebridKey != "" {
 			return errors.New("debrid key given without a debrid service")
 		}
-	case DebridRealDebrid, DebridTorBox, DebridAllDebrid:
+	case DebridRealDebrid, DebridTorBox, DebridAllDebrid, DebridOffcloud:
 		if c.DebridKey == "" {
 			return fmt.Errorf("debrid service %s needs an API key", c.Debrid)
 		}

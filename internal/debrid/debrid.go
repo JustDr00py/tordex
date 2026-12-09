@@ -19,6 +19,7 @@ const (
 	RealDebrid Provider = "realdebrid"
 	TorBox     Provider = "torbox"
 	AllDebrid  Provider = "alldebrid"
+	Offcloud   Provider = "offcloud"
 )
 
 // CacheState distinguishes a definitive answer from an unsupported or failed probe.
@@ -74,11 +75,13 @@ func New(provider Provider, apiKey string, opts Options) (Client, error) {
 			opts.BaseURL = "https://api.torbox.app/v1/api"
 		case AllDebrid:
 			opts.BaseURL = "https://api.alldebrid.com/v4"
+		case Offcloud:
+			opts.BaseURL = "https://offcloud.com/api"
 		default:
 			return nil, fmt.Errorf("unknown debrid provider %q", provider)
 		}
 	}
-	if provider != RealDebrid && provider != TorBox && provider != AllDebrid {
+	if provider != RealDebrid && provider != TorBox && provider != AllDebrid && provider != Offcloud {
 		return nil, fmt.Errorf("unknown debrid provider %q", provider)
 	}
 	opts.BaseURL = strings.TrimRight(opts.BaseURL, "/")
@@ -107,6 +110,9 @@ func New(provider Provider, apiKey string, opts Options) (Client, error) {
 		return &realDebrid{api: api, options: opts}, nil
 	case TorBox:
 		return &torBox{api: api, options: opts}, nil
+	case Offcloud:
+		api.keyParam = "key" // Offcloud has no header auth
+		return &offcloud{api: api, options: opts}, nil
 	default:
 		statusAPI := api
 		statusAPI.baseURL = strings.TrimSuffix(opts.BaseURL, "/v4") + "/v4.1"

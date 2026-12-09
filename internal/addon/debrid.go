@@ -18,7 +18,7 @@ import (
 
 // Debrid limits.
 const (
-	debridCheckBatch    = 100              // hashes per background check (TorBox's batch size)
+	debridCheckBatch    = 100              // hashes per background check (TorBox's and Offcloud's batch size)
 	debridCheckTimeout  = 30 * time.Second // one background check
 	debridCheckRetry    = 10 * time.Minute // don't re-check a hash sooner (also after failures)
 	debridMaxChecks     = 4                // concurrent background checks
@@ -30,13 +30,13 @@ const (
 
 // providerCode is the short tag shown in stream names ("[TB⚡] Tordex").
 var providerCode = map[string]string{
-	DebridRealDebrid: "RD", DebridTorBox: "TB", DebridAllDebrid: "AD",
+	DebridRealDebrid: "RD", DebridTorBox: "TB", DebridAllDebrid: "AD", DebridOffcloud: "OC",
 }
 
 // probesCache: providers with a cache check that adds nothing to the
 // account. Real-Debrid and AllDebrid have none (their clients answer
-// "unknown"), so they are not checked at all.
-var probesCache = map[string]bool{DebridTorBox: true}
+// "unknown"), so they are not checked at all. TorBox and Offcloud are.
+var probesCache = map[string]bool{DebridTorBox: true, DebridOffcloud: true}
 
 // Debrid checks debrid caches and resolves play links for users' keys. Keys
 // come from each request's config and are kept in memory only: never in
