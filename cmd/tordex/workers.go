@@ -178,7 +178,7 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 			}
 			results, err := tz.Search(ctx, q)
 			switch {
-			case errors.Is(err, torznab.ErrNoIndexers):
+			case errors.Is(err, torznab.ErrNoIndexers), errors.Is(err, torznab.ErrAllFailed):
 				// Nothing to retry until Prowlarr is fixed; local results stand.
 				log.Warn("torznab skipped", "imdb", p.IMDbID, "err", err)
 			case err != nil:

@@ -84,6 +84,10 @@ Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / N
 - **Finding:** the user's only Prowlarr indexer is TorrentLeech, which is private. It can search films by IMDb id, but TV only by text, which is why series searches said "no usable indexers". More importantly, its results carry no infohash or magnet, only a `.torrent` link, so Tordex skips them. Even with the hash, private torrents can't be streamed over public P2P or found cached on debrid. **Private trackers are no use as a Tordex source.**
 - **Public indexers** fail in Prowlarr with Cloudflare errors (1337x). The usual fix is FlareSolverr as a Prowlarr indexer proxy. I didn't add it: the permission check blocked setting it up and testing it against 1337x. That's the user's decision.
 - **Then:** at the user's request, added an optional `flaresolverr` service (profile `torznab`) and a README section on Torznab and Cloudflare. It starts and Prowlarr reaches it at `http://flaresolverr:8191`. The proxy is configured in Prowlarr by the user.
+- **Then:**
+  - **The breaker cause:** the user removed TorrentLeech from Prowlarr while Tordex still had it in its cached indexer list (1 h). Prowlarr answered 404 "does not exist" until the breaker opened, and the searches retried for nothing.
+  - **Fixes:** a 404 from an indexer's `/api` now clears the cached list, so the next search reloads it (`ErrIndexerGone`). "Every indexer failed" (`ErrAllFailed`) is now a warning like `ErrNoIndexers`: local results stand and the job isn't retried, since each indexer has its own breaker.
+  - **New indexers:** the user added Knaben, Nyaa.si, The Pirate Bay and YTS (public, no Cloudflare). All 4 are usable. Live results: Inception 113 results, 109 matched, 57 new; Game of Thrones S1 156 results, 150 matched, 75 new.
 - **Next:** the AIOStreams compatibility test; coverage.
 
 ### 2026-12-09: Phase 7 multi-arch, CI, comparison with Torrentio

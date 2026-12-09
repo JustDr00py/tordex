@@ -117,6 +117,13 @@ func Source(indexerName string) string { return "torznab:prowlarr/" + indexerNam
 // ErrNoIndexers means no usable indexer is configured or all are tripped.
 var ErrNoIndexers = errors.New("no usable Prowlarr indexers")
 
+// ErrAllFailed means every indexer asked failed (each has its own retry
+// via the circuit breaker, so callers shouldn't retry the whole search).
+var ErrAllFailed = errors.New("all Prowlarr indexers failed")
+
+// ErrIndexerGone means Prowlarr no longer has the indexer (removed).
+var ErrIndexerGone = errors.New("indexer removed from Prowlarr")
+
 // Search queries every capable indexer in parallel. It fails only when no
 // indexer answered; partial failures are logged and recorded.
 func (c *Client) Search(ctx context.Context, q Query) ([]Result, error) {
@@ -155,7 +162,7 @@ func (c *Client) Search(ctx context.Context, q Query) ([]Result, error) {
 		}
 	}
 	if len(errs) == asked {
-		return nil, fmt.Errorf("all %d indexers failed: %w", asked, errors.Join(errs...))
+		return nil, fmt.Errorf("%w (%d): %w", ErrAllFailed, asked, errors.Join(errs...))
 	}
 	return out, nil
 }
@@ -224,6 +231,13 @@ func (c *Client) get(ctx context.Context, path string, params url.Values) ([]byt
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
 		return nil, c.redact(err)
+	}
+	if resp.StatusCode == http.StatusNotFound && strings.HasSuffix(path, "/api") {
+		// The indexer was removed in Prowlarr: reload the list next search.
+		c.mu.Lock()
+		c.indexers = nil
+		c.mu.Unlock()
+		return nil, fmt.Errorf("%s: %w", path, ErrIndexerGone)
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("%s: http %d: %s", path, resp.StatusCode, snippet(body))

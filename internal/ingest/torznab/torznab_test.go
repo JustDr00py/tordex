@@ -179,7 +179,7 @@ func TestAllFailAndNoIndexers(t *testing.T) {
 	c := New(srv.URL, "SECRET", nil, slog.New(slog.DiscardHandler))
 	c.MinInterval = 0
 	_, err := c.Search(context.Background(), Query{IMDbID: "tt1"})
-	if err == nil || !strings.Contains(err.Error(), "indexer down") {
+	if !errors.Is(err, ErrAllFailed) || !strings.Contains(err.Error(), "indexer down") {
 		t.Errorf("all failed: %v", err)
 	}
 
@@ -254,5 +254,31 @@ func TestTextSearchFallback(t *testing.T) {
 				t.Errorf("params(%+v) = %s, want %s", c.q, got, c.want)
 			}
 		}
+	}
+}
+
+func TestRemovedIndexerReloadsList(t *testing.T) {
+	var lists atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/indexer":
+			lists.Add(1)
+			fmt.Fprint(w, `[{"id":1,"name":"Gone","enable":true,"protocol":"torrent"}]`)
+		case r.URL.Query().Get("t") == "caps":
+			fmt.Fprint(w, caps)
+		default:
+			http.Error(w, `{"message":"IndexerDefinition with ID 1 does not exist"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "k", nil, slog.New(slog.DiscardHandler))
+	c.MinInterval = 0
+	_, err := c.Search(context.Background(), Query{IMDbID: "tt1"})
+	if !errors.Is(err, ErrAllFailed) || !errors.Is(err, ErrIndexerGone) {
+		t.Fatalf("err = %v", err)
+	}
+	_, _ = c.Search(context.Background(), Query{IMDbID: "tt1"})
+	if n := lists.Load(); n != 2 {
+		t.Errorf("indexer list fetched %d times, want 2 (reload after a removed indexer)", n)
 	}
 }
