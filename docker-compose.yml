@@ -146,6 +146,27 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # Optional HTTPS through a Cloudflare Tunnel (profile "tunnel"): no open
+  # ports and no certificates. Create the tunnel in the Cloudflare dashboard
+  # (Zero Trust → Networks → Tunnels), add a public hostname pointing to
+  # http://tordex:7000, and put its token in CLOUDFLARE_TUNNEL_TOKEN. Set
+  # TORDEX_PUBLIC_URL=https://<that hostname>. Tordex answers /metrics with
+  # 404 for requests that came through the tunnel.
+  cloudflared:
+    profiles: ["tunnel"]
+    image: docker.io/cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    depends_on:
+      - tordex
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    mem_limit: 256m
+    restart: unless-stopped
+
   # Optional, with Prowlarr: solves Cloudflare challenges for public
   # indexers. In Prowlarr: Settings → Indexers → + → FlareSolverr, host
   # http://flaresolverr:8191, tag "flaresolverr"; then add that tag to the

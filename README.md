@@ -32,18 +32,19 @@ and `make up`. Caddy keeps no access log and answers `/metrics` with 404, becaus
 
 Rootless Podman can't bind ports below 1024. Either allow it (`sudo sysctl net.ipv4.ip_unprivileged_port_start=80`, made permanent in `/etc/sysctl.d/`), or set `CADDY_HTTP_PORT=8080` and `CADDY_HTTPS_PORT=8443` and forward 80/443 to those ports on your router.
 
-**Cloudflare Tunnel** (no open ports and no certificate to manage). Create a tunnel in the Cloudflare dashboard with a public hostname that points to `http://tordex:7000`, then add this to the compose file:
+**Cloudflare Tunnel** (no open ports and no certificate to manage):
+1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), create a tunnel and add a public hostname that points to `http://tordex:7000`.
+2. Put the tunnel's token in `.env`:
+   ```sh
+   CLOUDFLARE_TUNNEL_TOKEN=<token>
+   TORDEX_PUBLIC_URL=https://tordex.example.com
+   COMPOSE_PROFILES=tunnel
+   ```
+3. Run `make up`.
 
-```yaml
-  cloudflared:
-    image: docker.io/cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
-    restart: unless-stopped
-```
+Tordex answers `/metrics` with 404 for requests that came through the tunnel or any proxy, so metrics stay internal. Cloudflare terminates TLS, so it can see request paths, which contain users' configs and debrid keys. Use Caddy if that matters to you.
 
-Set `TORDEX_PUBLIC_URL=https://<that hostname>`. Cloudflare terminates TLS, so it can see request paths, which contain users' configs. Use Caddy if that matters to you.
+If the addon is reachable from the internet, leave `TORDEX_DEBRID_ALLOW_KEY_LINKS` off unless only a server-side client such as Blockbustr uses it, and consider `TORDEX_ADDON_PASSWORD`.
 
 ## Using it with AIOStreams
 

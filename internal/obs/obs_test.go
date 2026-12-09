@@ -77,3 +77,20 @@ func TestReadyzLogsFailureWithoutLeakingToClient(t *testing.T) {
 		t.Errorf("DB error not logged: %s", logs.String())
 	}
 }
+
+func TestMetricsHiddenThroughProxy(t *testing.T) {
+	var logs bytes.Buffer
+	srv := newServer(t, fakePinger{}, &logs)
+	for _, h := range []string{"Cf-Connecting-Ip", "X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/metrics", nil)
+		req.Header.Set(h, "203.0.113.9")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status %d", h, resp.StatusCode)
+		}
+	}
+}

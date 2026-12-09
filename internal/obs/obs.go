@@ -49,7 +49,7 @@ const ReadyTimeout = 2 * time.Second
 //
 //   - /healthz: the process is up (no dependency checks).
 //   - /readyz:  dependencies are reachable (database ping).
-//   - /metrics: Prometheus exposition from reg.
+//   - /metrics: Prometheus exposition from reg; 404 through a proxy.
 func Register(mux *http.ServeMux, reg *prometheus.Registry, db Pinger, version string, log *slog.Logger) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version})
@@ -64,7 +64,26 @@ func Register(mux *http.ServeMux, reg *prometheus.Registry, db Pinger, version s
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
-	mux.Handle("GET /metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}))
+	metrics := promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg})
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		if proxied(r) {
+			http.NotFound(w, r)
+			return
+		}
+		metrics.ServeHTTP(w, r)
+	})
+}
+
+// proxied reports whether r came in through a reverse proxy or tunnel
+// (Caddy, cloudflared). Metrics are for scrapers on the internal network
+// only, and those call Tordex directly.
+func proxied(r *http.Request) bool {
+	for _, h := range []string{"Cf-Connecting-Ip", "X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
