@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 7 (hardening and ops). Metrics are done; next: compose hardening.
+**Current phase:** 7 (hardening and ops). Metrics and compose hardening are done; next: the optional Caddy proxy.
 
 ---
 
@@ -66,7 +66,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Phase 7: Hardening and ops
 - [x] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON (`deploy/grafana/tordex-dashboard.json`, `deploy/prometheus.yml`)
-- [ ] Read-only root filesystem, resource limits, restart policies in compose
+- [x] Read-only root filesystem, resource limits, restart policies in compose (plus `cap_drop: ALL`, `pids_limit` and Postgres `shm_size`; limits can be set in `.env`)
 - [ ] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative
 - [ ] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex
 - [ ] AIOStreams compatibility test: add Tordex as a custom addon and check resolution, size and seeders are parsed and results return within its timeout
@@ -90,7 +90,11 @@ Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / N
   - Search jobs failed and retried when Prowlarr had no usable indexer, even though local matching had already succeeded. They now warn and finish.
   - One DMM list timing out stopped the whole import, so progress could stall at that list. A failed list is now skipped and retried next run; the run stops only after 5 failures in a row (`Stats.Failed`).
 - **Noticed:** the running main container's `.env` includes the `dht` role, so it crawls as well as `tordex-dht`. Remove `dht` from `TORDEX_ROLES` in `.env` to run a single crawler.
-- **Next:** compose hardening (resource limits).
+- **Then:** compose hardening.
+  - Memory/CPU limits: Tordex 1 GB / 2 CPUs, the DHT crawler likewise, Postgres 2 GB / 2 CPUs with 256 MB shm.
+  - `pids_limit` 512 and `cap_drop: ALL` on both Tordex containers.
+  - All of it is confirmed applied with `podman inspect`. Under crawl load, with a full queue, the DHT container used 34 MB.
+- **Next:** the optional Caddy proxy.
 
 ### 2026-12-09: Phase 6 debrid cache checks and play route
 - **Done:**

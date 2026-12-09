@@ -21,6 +21,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    # Parallel queries use /dev/shm; the container default (64 MB) is small.
+    shm_size: ${POSTGRES_SHM_SIZE:-256m}
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
+    cpus: ${POSTGRES_CPUS:-2}
     restart: unless-stopped
 
   tordex:
@@ -64,8 +68,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp # torrent client scratch dir (metadata only; nothing large)
+    cap_drop: [ALL] # listens on :7000; needs no capabilities
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${TORDEX_MEM_LIMIT:-1g}
+    cpus: ${TORDEX_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
 
   # Optional DHT crawler (BEP 51 sampling + BEP 9 metadata), in its own
@@ -100,8 +108,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    cap_drop: [ALL] # listens on :7000; needs no capabilities
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${TORDEX_DHT_MEM_LIMIT:-1g}
+    cpus: ${TORDEX_DHT_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
 
   # Optional Torznab source. Configure indexers at http://localhost:9696, then
