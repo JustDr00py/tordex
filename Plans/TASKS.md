@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 5 is complete. Next: Phase 6 (debrid).
+**Current phase:** 6 (debrid). Step 1 is complete; next: background cache checks.
 
 ---
 
@@ -59,7 +59,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Cache title searches (normalized title + year + kind → hits) before running unhinted matching at DHT volume: a live check took ~1.7 s per unhinted torrent. Done via `title_searches` and local title matching
 
 ## Phase 6: Debrid
-- [ ] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
+- [x] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
 - [ ] Background batched cache checks → `debrid_cache` with TTLs
 - [ ] `/{cfg}/play/{hash}/{idx}` resolve + 302 redirect; per-key short cache
 - [ ] Mark cached streams in results and sort them first
@@ -78,6 +78,14 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-08: Phase 6 Step 1 debrid clients
+- **Done:** `internal/debrid.Client` with per-user Real-Debrid, TorBox and AllDebrid implementations. `CheckCached` is tri-state: RD/AD make no mutating probe and return unknown; TorBox deduplicates and batches 100 hashes, preserving unknown on failed or unrecognized answers. `Resolve` implements each provider's add/select/poll/unlock flow, maps stored path/size to remote file IDs, polls with cancellation and deadlines, validates HTTPS download URLs, rejects reflected keys, and redacts credentials while preserving error causes. API redirects and cookie jars are disabled. TDD §3.2 and its decision log now record these contracts.
+- **Tests:** offline `httptest` servers exercise the real HTTP requests for all three complete resolve flows, cache batching and failures, nested AllDebrid files, delayed links, numeric/boolean RD selected flags, TorBox readiness, file ambiguity/padding safety, polling cancellation, error types and key redaction. RED: `go test ./internal/debrid` failed on the initially missing API; a second RED covered the review regressions. GREEN: `go test ./internal/debrid`; coverage 80.7%. `make ci` (gofmt, go vet, all unit tests, distroless image build) passes on Podman.
+- **User journeys covered:** a caller can probe cache state without adding RD/AD torrents; a user can resolve the intended file in a movie or pack; one user's key is not shared, returned in a URL, or exposed in sanitized errors.
+- **Not verified live:** no provider credentials were used. Provider payloads come from official API docs and sanitized observed examples; live account behavior remains to be checked when keys are available.
+- **Next:** Phase 6 Step 2: migration 00011 for `debrid_cache`, store queries, and background TorBox batch checks with 24 h hit / 6 h miss TTLs. Unknown/failed probes must leave prior values unchanged.
+- **Blockers:** none.
 
 ### 2026-12-08: Phase 5 DHT crawler
 - **Done:**
