@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 6 is complete (not yet checked with real debrid accounts). Next: Phase 7 (hardening and ops).
+**Current phase:** 7 (hardening and ops). Metrics are done; next: compose hardening.
 
 ---
 
@@ -65,7 +65,7 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Mark cached streams in results and sort them first (`[TB⚡] Tordex`, considering the top 3×Max)
 
 ## Phase 7: Hardening and ops
-- [ ] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON
+- [x] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON (`deploy/grafana/tordex-dashboard.json`, `deploy/prometheus.yml`)
 - [ ] Read-only root filesystem, resource limits, restart policies in compose
 - [ ] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative
 - [ ] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex
@@ -78,6 +78,19 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-09: Phase 7 metrics
+- **Done:**
+  - `tordex_http_request_duration_seconds{route,code}`. The label is the route pattern, never the path, because paths carry configs.
+  - `tordex_stream_cache_total{result}`.
+  - `tordex_debrid_checks_total` and `tordex_debrid_resolves_total`.
+  - Scrape-time gauges (`obs.FuncCollector`, 2 s timeout, read failures counted in `tordex_scrape_errors_total`): `tordex_jobs{kind,state}`, `tordex_source_healthy`, `tordex_source_failures`, `tordex_source_last_ok_timestamp_seconds`, `tordex_torrents_estimate` and `tordex_matches_estimate` (from `pg_class` instead of `count(*)`), and `tordex_torznab_breaker_open{indexer}` (a lock-free copy, since the indexer lock is held for a whole request).
+  - A Grafana dashboard with 18 panels and an example Prometheus config.
+- **Fixes found through the new metrics:**
+  - Search jobs failed and retried when Prowlarr had no usable indexer, even though local matching had already succeeded. They now warn and finish.
+  - One DMM list timing out stopped the whole import, so progress could stall at that list. A failed list is now skipped and retried next run; the run stops only after 5 failures in a row (`Stats.Failed`).
+- **Noticed:** the running main container's `.env` includes the `dht` role, so it crawls as well as `tordex-dht`. Remove `dht` from `TORDEX_ROLES` in `.env` to run a single crawler.
+- **Next:** compose hardening (resource limits).
 
 ### 2026-12-09: Phase 6 debrid cache checks and play route
 - **Done:**

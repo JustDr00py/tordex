@@ -150,7 +150,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		return
 	}
 	key := typ + "/" + id + "/" + cfg.Encode()
-	if e, ok := s.cache.get(key); ok && !s.noCache {
+	e, hit := s.cache.get(key)
+	hit = hit && !s.noCache
+	s.Metrics.cacheResult(hit)
+	if hit {
 		if e.searchKey != "" {
 			s.Requests.Add(e.searchKey)
 		}

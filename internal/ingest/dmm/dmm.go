@@ -57,7 +57,11 @@ func New(st Store, version string, log *slog.Logger) *Importer {
 // Stats counts one Run.
 type Stats struct {
 	Lists, Remaining, Torrents, New, Bad int
+	Failed                               int // network/database errors; retried next run
 }
+
+// maxConsecutiveFailures stops a run that keeps failing (network down).
+const maxConsecutiveFailures = 5
 
 // Run imports up to maxLists new or changed pages (0 = all). Remaining
 // reports how many are left, so a job can continue in another run. Progress
@@ -79,6 +83,7 @@ func (im *Importer) Run(ctx context.Context, maxLists int) (Stats, error) {
 			todo = append(todo, p)
 		}
 	}
+	failures := 0
 	for i, p := range todo {
 		if ctx.Err() != nil || (maxLists > 0 && i >= maxLists) {
 			st.Remaining = len(todo) - i
@@ -94,11 +99,19 @@ func (im *Importer) Run(ctx context.Context, maxLists int) (Stats, error) {
 			st.Bad++
 			n = -1
 		case err != nil:
-			// Network or database trouble: stop; the list is retried next run.
-			im.health(ctx, false)
-			st.Remaining = len(todo) - i
-			return st, fmt.Errorf("dmm list %s: %w", p.Path, err)
+			// Network or database trouble: skip the list (it stays unmarked,
+			// so the next run retries it); stop if it keeps happening.
+			failures++
+			st.Failed++
+			im.Log.Warn("dmm list failed; retrying next run", "list", p.Path, "err", err)
+			if failures >= maxConsecutiveFailures {
+				im.health(ctx, false)
+				st.Remaining = len(todo) - i
+				return st, fmt.Errorf("dmm: %d lists failed in a row, last %s: %w", failures, p.Path, err)
+			}
+			continue
 		}
+		failures = 0
 		if err := im.Store.MarkDMMList(ctx, p.Path, p.SHA, n, time.Now()); err != nil {
 			return st, err
 		}

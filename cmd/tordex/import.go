@@ -45,8 +45,8 @@ func importCmd(args []string, getenv func(string) string, stdout, stderr io.Writ
 		return 1
 	}
 	st, err := dmm.New(db, version, log).Run(ctx, *maxLists)
-	fmt.Fprintf(stdout, "import dmm: %d lists, %d torrents (%d new), %d unreadable, %d lists remaining\n",
-		st.Lists, st.Torrents, st.New, st.Bad, st.Remaining)
+	fmt.Fprintf(stdout, "import dmm: %d lists, %d torrents (%d new), %d unreadable, %d failed (retried next run), %d lists remaining\n",
+		st.Lists, st.Torrents, st.New, st.Bad, st.Failed, st.Remaining)
 	if st.New > 0 {
 		fmt.Fprintln(stdout, "New torrents are matched by a running `tordex serve`, or now with `tordex reparse`.")
 	}

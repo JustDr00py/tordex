@@ -2,6 +2,7 @@ package addon
 
 import (
 	"encoding/json"
+	"github.com/tordex/tordex/internal/obs"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -26,6 +27,7 @@ type Server struct {
 	WaitForMiss   time.Duration   // TORDEX_WAIT_FOR_MISS_MS: wait for the first search of a title
 	Requests      *RequestCounter // optional: counts requests per title for the popular refresh
 	Debrid        *Debrid         // nil = debrid configs get plain P2P streams and no play route
+	Metrics       *Metrics        // optional
 
 	cache   *cache
 	noCache bool // benchmarks: measure the database path
@@ -141,7 +143,7 @@ func itoa(n int) string {
 
 // Middleware wraps the whole mux: CORS for Stremio web/AIOStreams, and an
 // access log that never records the config segment (it can hold debrid keys).
-func Middleware(next http.Handler, log *slog.Logger) http.Handler {
+func Middleware(next http.Handler, log *slog.Logger, m *obs.HTTPMetrics) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
@@ -154,12 +156,14 @@ func Middleware(next http.Handler, log *slog.Logger) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		took := time.Since(start)
+		m.Observe(r.Pattern, rec.status, took)
 		log.Info("http request",
 			"method", r.Method,
 			"path", RedactPath(r.URL.Path),
 			"route", r.Pattern,
 			"status", rec.status,
-			"took_ms", float64(time.Since(start).Microseconds())/1000)
+			"took_ms", float64(took.Microseconds())/1000)
 	})
 }
 

@@ -212,7 +212,7 @@ Works with `podman compose` (no `network_mode: host` required; DHT works over th
 Debrid API keys are **per user, inside the addon URL config**, not set on the server.
 
 ## 10. Observability
-Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, per-source ingest counts and errors, circuit-breaker state, DHT samples/s and metadata success rate, jobs queue depth. `/healthz` (process up) and `/readyz` (DB reachable, migrations applied).
+Prometheus `/metrics`: request latency histogram (by route), cache hit ratio, per-source ingest counts and errors, circuit-breaker state, DHT samples/s and metadata success rate, jobs queue depth. Database and breaker state are read when Prometheus scrapes, not kept as counters, so restarts don't reset them and several processes report the same values. Labels use route patterns, never paths, because paths can carry keys. The example dashboard is in `deploy/grafana/`. `/healthz` (process up) and `/readyz` (DB reachable, migrations applied).
 
 ## 11. Testing strategy
 - **Unit:** parser (≥ 500-line corpus of real release names with expected output, golden-file style), matcher, ranker, config decoding, BEP 15 packet encoding.

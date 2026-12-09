@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tordex/tordex/internal/store"
@@ -86,6 +87,22 @@ type indexer struct {
 	lastCall  time.Time
 	fails     int
 	openUntil time.Time
+	// openNano mirrors openUntil (UnixNano) for OpenBreakers, which must
+	// not wait for mu (held for a whole request).
+	openNano atomic.Int64
+}
+
+// OpenBreakers reports, per indexer name, whether its circuit breaker is
+// open now.
+func (c *Client) OpenBreakers() map[string]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now().UnixNano()
+	out := make(map[string]bool, len(c.indexers))
+	for _, ix := range c.indexers {
+		out[ix.Name] = now < ix.openNano.Load()
+	}
+	return out
 }
 
 // Source is the torrents.sources / source_state name of an indexer.
@@ -174,6 +191,7 @@ func (c *Client) searchIndexer(ctx context.Context, ix *indexer, q Query) ([]Res
 		ix.fails++
 		if ix.fails >= breakerThreshold {
 			ix.openUntil = c.now().Add(breakerCooldown)
+			ix.openNano.Store(ix.openUntil.UnixNano())
 			c.Log.Warn("indexer circuit breaker opened", "indexer", ix.Name, "for", breakerCooldown.String())
 		}
 	}

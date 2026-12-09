@@ -61,7 +61,7 @@ func newTestServer(t *testing.T, password string) (*httptest.Server, *bytes.Buff
 	s := &Server{PublicURL: "https://tordex.example", Version: "v1.2.3-4-gabc", Password: password, Log: log}
 	mux := http.NewServeMux()
 	s.Register(mux)
-	srv := httptest.NewServer(Middleware(mux, log))
+	srv := httptest.NewServer(Middleware(mux, log, nil))
 	t.Cleanup(srv.Close)
 	return srv, &logs
 }

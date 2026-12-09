@@ -169,12 +169,15 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		})
 	}
 
+	reg.MustRegister(stateCollector(db, tz))
+
 	mux := http.NewServeMux()
 	obs.Register(mux, reg, db, version, log)
 	if cfg.Has(config.RoleAPI) {
 		// Debrid keys live only in users' addon URLs, so cache checks run in
 		// the API process, started by stream requests (role "debrid").
-		deb := &addon.Debrid{Store: db, Log: log, Checks: cfg.Has(config.RoleDebrid)}
+		addonMetrics := addon.NewMetrics(reg)
+		deb := &addon.Debrid{Store: db, Log: log, Checks: cfg.Has(config.RoleDebrid), Metrics: addonMetrics}
 		if deb.Checks {
 			workers.Go(func() { deb.PruneLoop(ctx) })
 		}
@@ -190,7 +193,7 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           addon.Middleware(mux, log),
+		Handler:           addon.Middleware(mux, log, obs.NewHTTPMetrics(reg)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,

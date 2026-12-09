@@ -43,8 +43,9 @@ var probesCache = map[string]bool{DebridTorBox: true}
 // the database, the job queue or logs (TDD §9). That is why cache checks
 // run here, triggered by stream requests, instead of in a scheduled job.
 type Debrid struct {
-	Store *store.Store
-	Log   *slog.Logger
+	Store   *store.Store
+	Log     *slog.Logger
+	Metrics *Metrics // optional
 	// Checks enables background cache checks (TORDEX_ROLES has "debrid").
 	Checks bool
 	// NewClient builds a provider client (debrid.New; tests replace it).
@@ -156,6 +157,7 @@ func (d *Debrid) check(provider, key string, hashes []store.InfoHash) {
 		return
 	}
 	got, err := c.CheckCached(ctx, hashes)
+	d.Metrics.check(provider, err)
 	if err != nil {
 		d.Log.Warn("debrid cache check failed", "provider", provider, "hashes", len(hashes), "err", err)
 	}
@@ -188,6 +190,7 @@ func (d *Debrid) Resolve(ctx context.Context, provider, key string, req debrid.R
 	now := time.Now()
 	if e, ok := d.links[lk]; ok && now.Before(e.expires) {
 		d.mu.Unlock()
+		d.Metrics.resolve(provider, "cached")
 		return e.url, nil
 	}
 	call, running := d.resolveQ[lk]
@@ -231,6 +234,7 @@ func (d *Debrid) runResolve(lk string, call *resolveCall, provider, key string, 
 		defer func() { <-d.resolves }()
 	default:
 		call.err = ErrBusy
+		d.Metrics.resolve(provider, "busy")
 		return
 	}
 	c, err := d.NewClient(provider, key)
@@ -239,6 +243,7 @@ func (d *Debrid) runResolve(lk string, call *resolveCall, provider, key string, 
 		return
 	}
 	call.url, call.err = c.Resolve(context.Background(), req)
+	d.Metrics.resolve(provider, okOr(call.err, "error"))
 	if call.err == nil {
 		// It is in the user's account now, so it is cached there.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

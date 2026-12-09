@@ -136,7 +136,7 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 		h[JobDMMImport] = func(ctx context.Context, _ jobs.Job) error {
 			st, err := dmmImp.Run(ctx, 0)
 			log.Info("dmm import done", "lists", st.Lists, "torrents", st.Torrents, "new", st.New,
-				"unreadable", st.Bad, "remaining", st.Remaining)
+				"unreadable", st.Bad, "failed", st.Failed, "remaining", st.Remaining)
 			if st.New > 0 {
 				if _, _, qerr := queue.Enqueue(ctx, jobs.NewJob{Kind: JobParsePending, DedupeKey: "all"}); qerr != nil {
 					log.Warn("enqueue parse", "err", qerr)
@@ -164,11 +164,16 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 		var tzSt torznab.IngestStats
 		if tz != nil {
 			results, err := tz.Search(ctx, torznab.Query{IMDbID: p.IMDbID, Season: season})
-			if err != nil {
+			switch {
+			case errors.Is(err, torznab.ErrNoIndexers):
+				// Nothing to retry until Prowlarr is fixed; local results stand.
+				log.Warn("torznab skipped", "imdb", p.IMDbID, "err", err)
+			case err != nil:
 				return err // retried with backoff
+			default:
+				tzSt = torznab.Ingest(ctx, db, matcher, log, results, p.IMDbID)
+				matched += tzSt.Matched
 			}
-			tzSt = torznab.Ingest(ctx, db, matcher, log, results, p.IMDbID)
-			matched += tzSt.Matched
 		}
 		log.Info("search done", "imdb", p.IMDbID, "season", season,
 			"local_candidates", local.Candidates, "local_matched", local.Matched,

@@ -105,10 +105,11 @@ func TestImport(t *testing.T) {
 		t.Errorf("changed page: %+v", stats)
 	}
 
-	// Download failures stop the run without marking the list.
+	// A failed download skips the list without marking it; the run goes on
+	// (fewer than maxConsecutiveFailures in a row).
 	f.shaA.Store("a3")
 	f.down.Store(true)
-	if stats, err := im.Run(ctx, 0); err == nil || stats.Remaining != 1 {
+	if stats, err := im.Run(ctx, 0); err != nil || stats.Failed != 1 || stats.Lists != 0 {
 		t.Errorf("failing run: %+v, %v", stats, err)
 	}
 	f.down.Store(false)
