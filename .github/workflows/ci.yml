@@ -1,0 +1,45 @@
+# Runs the same Makefile targets as local development, in the dev
+# container (docker compose on the runner); no Go setup on the host.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: lint, unit tests, image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: make ci COMPOSE="docker compose"
+
+  integration:
+    name: integration tests (postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --wait postgres
+      - run: make test-integration COMPOSE="docker compose"
+      - if: failure()
+        run: docker compose logs postgres
+
+  multiarch:
+    name: multi-arch image (amd64, arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Cross-compiled in the build stage, so no QEMU is needed. Not pushed.
+      - run: make image-multiarch IMAGE=tordex:ci

@@ -70,9 +70,9 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 - [x] Optional `caddy` service (compose profile `proxy`) with automatic HTTPS; document a Cloudflare Tunnel alternative. Tested on 8443 with an internal cert: proxies, `/metrics` returns 404, no access log
 - [x] Example compose snippet putting a self-hosted AIOStreams on the same network as Tordex (`deploy/aiostreams.compose.yml`; env vars checked against the AIOStreams docs)
 - [ ] AIOStreams compatibility test: add Tordex as a custom addon and check resolution, size and seeders are parsed and results return within its timeout
-- [ ] Multi-arch image build (amd64/arm64) via buildx
+- [x] Multi-arch image build (amd64/arm64) via buildx: `make image-multiarch` (buildx, or `podman build --manifest`). The build stage cross-compiles, so no QEMU is needed. Checked locally: the manifest has both arches, and the arm64 image holds a static aarch64 binary
 - [ ] Comparison script: Tordex vs Torrentio on 50 IMDb IDs (latency, stream count)
-- [ ] GitHub Actions CI running `make ci` in the dev container
+- [x] GitHub Actions CI running `make ci` in the dev container (`.github/workflows/ci.yml`: ci, integration and multiarch jobs). Not run yet: the repo has no GitHub remote
 
 ---
 

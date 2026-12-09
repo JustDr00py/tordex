@@ -8,13 +8,26 @@ COMPOSE ?= $(shell \
 
 DEV := $(COMPOSE) --profile dev run --rm dev
 
-.PHONY: help build up up-dht down logs ps tidy fmt lint test test-integration ci
+.PHONY: help build image-multiarch up up-dht down logs ps tidy fmt lint test test-integration ci
 
 help: ## show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
 build: ## build the tordex image
 	$(COMPOSE) build tordex
+
+PLATFORMS ?= linux/amd64,linux/arm64
+IMAGE ?= localhost/tordex:$(or $(TORDEX_VERSION),dev)
+
+image-multiarch: ## build a multi-arch image (PLATFORMS, IMAGE; PUSH=1 to push)
+	@if command -v docker >/dev/null 2>&1 && docker buildx version >/dev/null 2>&1; then \
+		docker buildx build --platform $(PLATFORMS) --build-arg VERSION=$(or $(TORDEX_VERSION),dev) \
+			-t $(IMAGE) $(if $(PUSH),--push,) . ; \
+	else \
+		podman manifest rm $(IMAGE) >/dev/null 2>&1 || true; \
+		podman build --platform $(PLATFORMS) --build-arg VERSION=$(or $(TORDEX_VERSION),dev) --manifest $(IMAGE) . && \
+		$(if $(PUSH),podman manifest push --all $(IMAGE),true) ; \
+	fi
 
 up: build ## (re)build and start postgres + tordex in the background
 	$(COMPOSE) up -d postgres
