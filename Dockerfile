@@ -22,6 +22,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # Static, shell-less, runs as uid 65532.
 FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.source="https://github.com/JustDr00py/tordex" \
+      org.opencontainers.image.description="Self-hosted Stremio torrent indexer and stream addon"
 COPY --from=build /out/tordex /tordex
 USER nonroot:nonroot
 EXPOSE 7000/tcp 6881/udp

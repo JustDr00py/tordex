@@ -26,7 +26,7 @@ TORDEX_IMAGE=ghcr.io/justdr00py/tordex
 TORDEX_VERSION=v0.1.0
 ```
 
-then `docker compose pull tordex && docker compose up -d`. The package is private while the repo is, so the server also needs `docker login ghcr.io` with a `read:packages` token.
+then `docker compose pull tordex && docker compose up -d`. GitHub creates a new package as private, even for a public repo: after the first release, make it public under the package's settings (Package settings → Change visibility), or log the server in with `docker login ghcr.io` and a `read:packages` token.
 
 ## HTTPS
 
