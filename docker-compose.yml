@@ -141,6 +141,21 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # Optional, with Prowlarr: solves Cloudflare challenges for public
+  # indexers. In Prowlarr: Settings → Indexers → + → FlareSolverr, host
+  # http://flaresolverr:8191, tag "flaresolverr"; then add that tag to the
+  # Cloudflare-protected indexers. See README "Torznab and Cloudflare".
+  flaresolverr:
+    profiles: ["torznab"]
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    environment:
+      LOG_LEVEL: info
+      TZ: ${TZ:-Etc/UTC}
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g # runs a headless browser
+    restart: unless-stopped
+
   # Optional Torznab source. Configure indexers at http://localhost:9696, then
   # set TORDEX_PROWLARR_URL=http://prowlarr:9696 and the API key in .env.
   prowlarr:

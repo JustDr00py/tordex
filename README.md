@@ -57,6 +57,12 @@ docker compose -f docker-compose.yml -f deploy/aiostreams.compose.yml up -d
 
 and use the internal address `http://tordex:7000/<config>/manifest.json` in AIOStreams. See `deploy/aiostreams.compose.yml` for details.
 
+## Torznab and Cloudflare
+
+Prowlarr (`--profile torznab`) adds fresh releases from public indexers. Private trackers don't help: their results have no infohash, and private torrents can't be streamed over public P2P.
+
+Many public indexers sit behind Cloudflare. The same profile starts FlareSolverr. To use it, go to Prowlarr → Settings → Indexers → **+** → FlareSolverr, set the host to `http://flaresolverr:8191` and give it a tag (for example `flaresolverr`). Then add that tag to the indexers that fail with Cloudflare errors, and press **Test**. FlareSolverr doesn't get past Cloudflare on every site.
+
 ## Monitoring
 
 `/metrics` serves Prometheus metrics (`tordex_*`). `deploy/prometheus.yml` is an example scrape config, and `deploy/grafana/tordex-dashboard.json` is a dashboard you can import. The DHT crawler (`make up-dht`) serves its metrics on `127.0.0.1:7001`.
