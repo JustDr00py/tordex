@@ -10,6 +10,10 @@ name: tordex
 services:
   postgres:
     image: docker.io/library/postgres:17-alpine
+    # Defaults (128 MB) are too small for title matching over ~1M torrents.
+    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}",
+              "-c", "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}",
+              "-c", "work_mem=16MB"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tordex}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tordex}

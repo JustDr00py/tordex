@@ -98,7 +98,7 @@ func TestLoadErrors(t *testing.T) {
 		{"empty roles", with("TORDEX_ROLES", " , "), "at least one role"},
 		{"prowlarr url without key", with("TORDEX_PROWLARR_URL", "http://p:9696"), "must be set together"},
 		{"dht port out of range", with("TORDEX_DHT_PORT", "70000"), "TORDEX_DHT_PORT"},
-		{"wait too long", with("TORDEX_WAIT_FOR_MISS_MS", "5000"), "TORDEX_WAIT_FOR_MISS_MS"},
+		{"wait too long", with("TORDEX_WAIT_FOR_MISS_MS", "5001"), "TORDEX_WAIT_FOR_MISS_MS"},
 		{"bad bool", with("TORDEX_DMM_ENABLED", "maybe"), "TORDEX_DMM_ENABLED"},
 		{"bad tracker", with("TORDEX_TRACKERS", "ftp://x/announce"), "invalid tracker URL"},
 		{"bad log level", with("TORDEX_LOG_LEVEL", "loud"), "TORDEX_LOG_LEVEL"},

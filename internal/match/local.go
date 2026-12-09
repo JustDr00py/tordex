@@ -79,13 +79,16 @@ func (s *Service) MatchTitle(ctx context.Context, imdbID string) (TitleStats, er
 		return st, err
 	}
 	st.Candidates = len(cands)
+	tors, err := s.Store.GetTorrents(ctx, cands)
+	if err != nil {
+		return st, err
+	}
 	for _, h := range cands {
 		if ctx.Err() != nil {
 			return st, ctx.Err()
 		}
-		tor, err := s.Store.GetTorrent(ctx, h)
-		if err != nil {
-			s.Log.Warn("local match: load torrent", "infohash", h.String(), "err", err)
+		tor := tors[h]
+		if tor == nil {
 			continue
 		}
 		ms := Score(Input{Name: tor.Name, Parsed: parse.Parse(tor.Name), Files: tor.Files}, t)

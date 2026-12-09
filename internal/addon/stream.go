@@ -184,15 +184,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 	// Max is applied after the debrid reorder (cached first), below.
 	opts := rank.Options{Resolutions: cfg.Res, ShowCam: cfg.ShowCam, Sort: cfg.Sort, Langs: cfg.Langs}
 	ranked := rank.Rank(cands, opts)
-	if jobID, firstEver := s.maybeSearch(ctx, req); firstEver && len(ranked) == 0 && jobID > 0 && s.WaitForMiss > 0 {
+	if jobID, firstEver := s.maybeSearch(ctx, req); firstEver && len(ranked) < waitBelow && jobID > 0 && s.WaitForMiss > 0 {
 		// First request ever for this title: optionally give the search a
 		// moment so the user gets streams now instead of on a retry.
-		if s.waitForJob(ctx, jobID) {
-			if cands, err = s.Store.StreamCandidates(ctx, req.imdbID, req.season, req.episode, candidateLimit); err != nil {
-				s.fail(w, "stream query", err)
-				return
-			}
-			ranked = rank.Rank(cands, opts)
+		if got := s.waitForResults(ctx, jobID, req); len(got) > len(cands) {
+			ranked = rank.Rank(got, opts)
 		}
 	}
 	if !cfg.UsesDebrid() || s.Debrid == nil {
@@ -313,26 +309,43 @@ func (s *Server) maybeSearch(ctx context.Context, req request) (jobID int64, fir
 
 // waitForJob polls until the job is done or WaitForMiss passes. It reports
 // whether the job finished in time.
-func (s *Server) waitForJob(ctx context.Context, id int64) bool {
+// waitForResults waits up to WaitForMiss for the title's first search.
+// It returns as soon as the search's local matches are stored (the
+// candidate count is non-zero and stopped growing), without waiting for
+// the slower Torznab part, or when the job ends. nil = nothing in time.
+func (s *Server) waitForResults(ctx context.Context, jobID int64, req request) []store.Candidate {
 	ctx, cancel := context.WithTimeout(ctx, s.WaitForMiss)
 	defer cancel()
-	t := time.NewTicker(100 * time.Millisecond)
+	t := time.NewTicker(waitPoll)
 	defer t.Stop()
+	var last []store.Candidate
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return last
 		case <-t.C:
-			pending, err := s.Jobs.Pending(ctx, id)
-			if err != nil {
-				return false
-			}
-			if !pending {
-				return true
-			}
 		}
+		pending, err := s.Jobs.Pending(ctx, jobID)
+		if err != nil {
+			return last
+		}
+		cands, err := s.Store.StreamCandidates(ctx, req.imdbID, req.season, req.episode, candidateLimit)
+		if err != nil {
+			return last
+		}
+		if !pending || (len(cands) >= waitBelow && len(cands) == len(last)) {
+			return cands
+		}
+		last = cands
 	}
 }
+
+// waitBelow: on a title's first request, wait for its search when fewer
+// streams than this are stored (a few old matches aren't a real answer).
+const waitBelow = 5
+
+// waitPoll is how often waitForResults checks the job and the matches.
+const waitPoll = 200 * time.Millisecond
 
 // enqueue adds a job (deduplicated by the queue) and returns its id, or 0.
 func (s *Server) enqueue(ctx context.Context, j jobs.NewJob) int64 {

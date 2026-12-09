@@ -5,6 +5,7 @@ package addon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -192,5 +193,35 @@ func TestSearchFreshnessAndWaitForMiss(t *testing.T) {
 	resp.Body.Close()
 	if len(body.Streams) != 1 || time.Since(start) > 1900*time.Millisecond {
 		t.Errorf("wait for miss: %d streams after %s", len(body.Streams), time.Since(start))
+	}
+
+	// Local matches stored but the job keeps running (Torznab is slow):
+	// the request returns once the matches stop growing, not at the job's end.
+	go func() {
+		for {
+			time.Sleep(100 * time.Millisecond)
+			js, _ := q.Claim(ctx, []string{JobSearch}, 1, time.Minute)
+			if len(js) == 0 {
+				continue
+			}
+			for i := range 6 {
+				h, _ := store.ParseInfoHash(fmt.Sprintf("88888888888888888888888888888888888888%02d", i))
+				_, _ = st.UpsertTorrent(ctx, store.Torrent{InfoHash: h, Name: "Slow.2020.1080p", Sources: []string{"x"}})
+				_ = st.SaveParsed(ctx, h, store.Parsed{Resolution: "1080p", ParserVersion: 1})
+				_ = st.ReplaceMatches(ctx, h, []store.Match{{FileIdx: -1, IMDbID: "tt0000098", Confidence: 0.9}})
+			}
+			return // never completed
+		}
+	}()
+	start = time.Now()
+	resp, err = http.Get(srv.URL + "/" + Config{}.Encode() + "/stream/movie/tt0000098.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Streams = nil
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if took := time.Since(start); len(body.Streams) != 6 || took > 1500*time.Millisecond {
+		t.Errorf("early return: %d streams after %s (want 6, well before the 2 s wait)", len(body.Streams), took)
 	}
 }

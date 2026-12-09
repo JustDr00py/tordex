@@ -152,7 +152,9 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 		if err := json.Unmarshal(j.Payload, &p); err != nil || p.IMDbID == "" {
 			return jobs.Permanent(fmt.Errorf("bad payload %s", j.Payload))
 		}
+		started := time.Now()
 		local, err := matcher.MatchTitle(ctx, p.IMDbID)
+		localTook := time.Since(started)
 		if err != nil {
 			return err
 		}
@@ -190,7 +192,8 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 		}
 		log.Info("search done", "imdb", p.IMDbID, "season", season,
 			"local_candidates", local.Candidates, "local_matched", local.Matched,
-			"torznab_results", tzSt.Results, "torznab_new", tzSt.New, "torznab_matched", tzSt.Matched)
+			"torznab_results", tzSt.Results, "torznab_new", tzSt.New, "torznab_matched", tzSt.Matched,
+			"local_ms", localTook.Milliseconds(), "total_ms", time.Since(started).Milliseconds())
 		return db.PutSearch(ctx, addon.SearchKey(p.IMDbID, p.Season), time.Now(), matched)
 	}
 	return h

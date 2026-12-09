@@ -79,6 +79,17 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: First request for a title returns streams (Blockbustr report)
+- **Problem:** in Blockbustr, searches showed no results. A title's first request found nothing stored, queued a search and answered empty. `TORDEX_WAIT_FOR_MISS_MS` was 0, and even its 2 s cap was shorter than a search: candidate query 3.6 s, then about 2,700 round trips. Searches also queued behind long background jobs, because all 4 runner slots were shared.
+- **Fixes:**
+  - **Candidate query:** `TitleCandidates` sets `pg_trgm.similarity_threshold` to `minSim` (`SET LOCAL`), so the index returns far fewer rows to recheck. "The shining": 3.6 s → 1.1 s, same 589 rows.
+  - **Candidate loading:** `MatchTitle` loads candidates with `GetTorrents`, two queries instead of two per candidate.
+  - **Postgres memory:** `shared_buffers` 512MB, `effective_cache_size` 1GB, `work_mem` 16MB (configurable).
+  - **Runners:** split in two. Interactive (`search`, `kitsu`) has 4 slots, background has 3, so batch jobs can't block a user's search.
+  - **Wait:** returns as soon as the local matches are stored (at least 5 streams and no longer growing), without waiting for Torznab. It also applies when a title's first request finds fewer than 5 streams. The cap is now 5 s (AIOStreams' default timeout is 7 s). The user's `.env` is set to 5000, and `.env.example` to 3000.
+  - **Logs:** "search done" now includes `local_ms` and `total_ms`.
+- **Live:** three titles never requested before, at the same time: 50 streams each in 1.0–1.2 s. Local matching took 0.8–1.0 s; the full search took 2.8–7.4 s.
+
 ### 2026-12-09: Torznab text-search fallback; private indexer finding
 - **Done:** an indexer that can't search by IMDb id but supports `q` is now searched by text: the title plus `season` for series, "Title Year" for films. Titles come from cached metadata. Results are still matched against the IMDb id, so other titles are rejected. Test: `TestTextSearchFallback`.
 - **Finding:** the user's only Prowlarr indexer is TorrentLeech, which is private. It can search films by IMDb id, but TV only by text, which is why series searches said "no usable indexers". More importantly, its results carry no infohash or magnet, only a `.torrent` link, so Tordex skips them. Even with the hash, private torrents can't be streamed over public P2P or found cached on debrid. **Private trackers are no use as a Tordex source.**

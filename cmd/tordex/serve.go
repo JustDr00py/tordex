@@ -105,14 +105,10 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 			}
 		}
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
+	runner := newRunners(queue, handlers, log)
 	var workers sync.WaitGroup
 	if len(handlers) > 0 && (cfg.Has(config.RoleIngest) || cfg.Has(config.RoleSeeds)) {
-		workers.Go(func() {
-			if err := runner.Run(ctx); err != nil {
-				log.Error("job runner stopped", "err", err)
-			}
-		})
+		runner.Start(ctx, &workers)
 	}
 	if seeds != nil {
 		workers.Go(func() {

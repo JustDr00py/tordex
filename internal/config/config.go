@@ -27,9 +27,10 @@ const (
 // AllRoles lists every role in a stable order.
 var AllRoles = []Role{RoleAPI, RoleIngest, RoleDHT, RoleSeeds, RoleDebrid}
 
-// MaxWaitForMiss is the upper bound for TORDEX_WAIT_FOR_MISS_MS. Keeping it
-// low keeps the addon well inside AIOStreams' per-addon timeout.
-const MaxWaitForMiss = 2 * time.Second
+// MaxWaitForMiss is the upper bound for TORDEX_WAIT_FOR_MISS_MS. It stays
+// below AIOStreams' default per-addon timeout (7 s). The wait usually ends
+// sooner: as soon as the search's local matches are stored.
+const MaxWaitForMiss = 5 * time.Second
 
 // DefaultTrackers is used for tracker scraping and magnet sources when
 // TORDEX_TRACKERS is not set.
