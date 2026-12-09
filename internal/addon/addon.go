@@ -25,6 +25,7 @@ type Server struct {
 	SearchEnabled bool            // a search source is configured; enqueue searches on a miss
 	WaitForMiss   time.Duration   // TORDEX_WAIT_FOR_MISS_MS: wait for the first search of a title
 	Requests      *RequestCounter // optional: counts requests per title for the popular refresh
+	Debrid        *Debrid         // nil = debrid configs get plain P2P streams and no play route
 
 	cache   *cache
 	noCache bool // benchmarks: measure the database path
@@ -36,6 +37,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		s.cache = newCache(10000)
 	}
 	mux.HandleFunc("GET /{cfg}/stream/{type}/{id}", s.withConfig(s.stream))
+	mux.HandleFunc("GET /{cfg}/play/{hash}/{idx}", s.withConfig(s.play))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/configure", http.StatusFound)
 	})

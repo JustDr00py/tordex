@@ -2,6 +2,7 @@ package addon
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -176,7 +178,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 		s.fail(w, "stream query", err)
 		return
 	}
-	opts := rank.Options{Resolutions: cfg.Res, ShowCam: cfg.ShowCam, Sort: cfg.Sort, Langs: cfg.Langs, Max: cfg.Max}
+	// Max is applied after the debrid reorder (cached first), below.
+	opts := rank.Options{Resolutions: cfg.Res, ShowCam: cfg.ShowCam, Sort: cfg.Sort, Langs: cfg.Langs}
 	ranked := rank.Rank(cands, opts)
 	if jobID, firstEver := s.maybeSearch(ctx, req); firstEver && len(ranked) == 0 && jobID > 0 && s.WaitForMiss > 0 {
 		// First request ever for this title: optionally give the search a
@@ -189,7 +192,65 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, cfg Config) {
 			ranked = rank.Rank(cands, opts)
 		}
 	}
-	s.respond(w, key, searchKey, BuildStreams(ranked, s.Trackers))
+	if !cfg.UsesDebrid() || s.Debrid == nil {
+		s.respond(w, key, searchKey, BuildStreams(limit(ranked, cfg.Max), s.Trackers))
+		return
+	}
+	// Debrid: look at the best few times Max, so cached results further
+	// down can move up, then put cached first (stable: rank order kept).
+	ranked = limit(ranked, cfg.Max*debridLookahead)
+	hashes := make([]store.InfoHash, len(ranked))
+	for i, c := range ranked {
+		hashes[i] = c.InfoHash
+	}
+	cached, checking := s.Debrid.States(ctx, cfg.Debrid, cfg.DebridKey, hashes)
+	slices.SortStableFunc(ranked, func(a, b store.Candidate) int {
+		return cmp.Compare(b2i(cached[b.InfoHash]), b2i(cached[a.InfoHash]))
+	})
+	ranked = limit(ranked, cfg.Max)
+	streams := DebridStreams(BuildStreams(ranked, nil), ranked, cached, s.PublicURL+"/"+cfg.Encode()+"/play", providerCode[cfg.Debrid])
+	if checking {
+		// Answers are on their way: don't keep this response long.
+		s.respondTTL(w, key, searchKey, streams, debridPendingTTL)
+		return
+	}
+	s.respond(w, key, searchKey, streams)
+}
+
+// debridLookahead: how many times Max to consider when moving cached
+// results first.
+const debridLookahead = 3
+
+func limit(cs []store.Candidate, n int) []store.Candidate {
+	if n > 0 && len(cs) > n {
+		return cs[:n]
+	}
+	return cs
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// DebridStreams turns P2P streams into play links (TDD §3.2) and marks the
+// ones cached on the user's debrid service with ⚡ ("[TB⚡] Tordex"); the
+// others get "[TB]", Torrentio-style, so AIOStreams can parse both.
+func DebridStreams(streams []Stream, cands []store.Candidate, cached map[store.InfoHash]bool, playBase, code string) []Stream {
+	for i := range streams {
+		c := cands[i]
+		tag := "[" + code + "]"
+		if cached[c.InfoHash] {
+			tag = "[" + code + "⚡]"
+		}
+		st := &streams[i]
+		st.Name = tag + " " + st.Name
+		st.URL = playBase + "/" + c.InfoHash.String() + "/" + strconv.Itoa(c.FileIdx)
+		st.InfoHash, st.FileIdx, st.Sources = "", nil, nil
+	}
+	return streams
 }
 
 // resolveKitsu maps a Kitsu id to IMDb from the cached mapping only. When
@@ -289,15 +350,19 @@ func (s *Server) enqueue(ctx context.Context, j jobs.NewJob) int64 {
 // respond writes and caches the answer. searchKey is the title's search key
 // ("" if unknown), kept with the cached entry so cache hits are counted too.
 func (s *Server) respond(w http.ResponseWriter, key, searchKey string, streams []Stream) {
+	ttl := streamTTL
+	if len(streams) == 0 {
+		ttl = emptyStreamTTL
+	}
+	s.respondTTL(w, key, searchKey, streams, ttl)
+}
+
+func (s *Server) respondTTL(w http.ResponseWriter, key, searchKey string, streams []Stream, ttl time.Duration) {
 	if streams == nil {
 		streams = []Stream{}
 	}
 	var buf bytes.Buffer
 	_ = json.NewEncoder(&buf).Encode(map[string]any{"streams": streams})
-	ttl := streamTTL
-	if len(streams) == 0 {
-		ttl = emptyStreamTTL
-	}
 	s.cache.put(key, cacheEntry{body: buf.Bytes(), ttl: ttl, searchKey: searchKey})
 	writeRaw(w, buf.Bytes(), ttl)
 }
@@ -430,4 +495,41 @@ func humanSize(n int64) string {
 		return strconv.FormatFloat(float64(n)/gb, 'f', 2, 64) + " GB"
 	}
 	return strconv.FormatFloat(float64(n)/mb, 'f', 0, 64) + " MB"
+}
+
+// play resolves one file through the user's debrid service and redirects
+// to the link (TDD §3.2). Unlike the stream route it calls the provider:
+// that is what a play click is for.
+func (s *Server) play(w http.ResponseWriter, r *http.Request, cfg Config) {
+	if !cfg.UsesDebrid() || s.Debrid == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no debrid service configured"}, 0)
+		return
+	}
+	h, err := store.ParseInfoHash(r.PathValue("hash"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad infohash"}, 0)
+		return
+	}
+	idx, err := strconv.Atoi(r.PathValue("idx"))
+	if err != nil || idx < -1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad file index"}, 0)
+		return
+	}
+	t, err := s.Store.GetTorrent(r.Context(), h)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.fail(w, "play lookup", err)
+		return
+	}
+	link, err := s.Debrid.Resolve(r.Context(), cfg.Debrid, cfg.DebridKey, resolveRequest(t, h, idx))
+	if err != nil {
+		if r.Context().Err() == nil {
+			// Debrid errors are already redacted (internal/debrid).
+			s.Log.Warn("debrid resolve failed", "provider", cfg.Debrid, "infohash", h.String(), "err", err)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "debrid could not resolve this file"}, 0)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, link, http.StatusFound)
 }

@@ -102,6 +102,9 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// UsesDebrid reports whether streams should go through a debrid service.
+func (c Config) UsesDebrid() bool { return c.Debrid != "" && c.Debrid != DebridNone }
+
 // Encode returns the URL path segment for c.
 func (c Config) Encode() string {
 	b, _ := json.Marshal(c) // a struct of strings, ints and bools can't fail

@@ -172,7 +172,14 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	mux := http.NewServeMux()
 	obs.Register(mux, reg, db, version, log)
 	if cfg.Has(config.RoleAPI) {
+		// Debrid keys live only in users' addon URLs, so cache checks run in
+		// the API process, started by stream requests (role "debrid").
+		deb := &addon.Debrid{Store: db, Log: log, Checks: cfg.Has(config.RoleDebrid)}
+		if deb.Checks {
+			workers.Go(func() { deb.PruneLoop(ctx) })
+		}
 		(&addon.Server{
+			Debrid:    deb,
 			PublicURL: cfg.PublicURL.String(), Version: version, Password: cfg.AddonPassword, Log: log,
 			Store: db, Trackers: cfg.Trackers, Jobs: queue, Wake: runner.Wake,
 			// Searches always run: stored torrents are matched locally by

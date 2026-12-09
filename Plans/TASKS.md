@@ -2,7 +2,7 @@
 
 How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why). At the end of every session, update the checkboxes **and** add an entry to the Session log at the bottom (see `AGENTS.md`).
 
-**Current phase:** 6 (debrid). Step 1 is complete; next: background cache checks.
+**Current phase:** 6 is complete (not yet checked with real debrid accounts). Next: Phase 7 (hardening and ops).
 
 ---
 
@@ -60,9 +60,9 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Phase 6: Debrid
 - [x] `internal/debrid` interface; Real-Debrid, TorBox, AllDebrid implementations
-- [ ] Background batched cache checks → `debrid_cache` with TTLs
-- [ ] `/{cfg}/play/{hash}/{idx}` resolve + 302 redirect; per-key short cache
-- [ ] Mark cached streams in results and sort them first
+- [x] Background batched cache checks → `debrid_cache` with TTLs. These are started by stream requests in the API process, because keys exist only in users' URLs. Only TorBox has a cache probe.
+- [x] `/{cfg}/play/{hash}/{idx}` resolve + 302 redirect; per-key short cache (15 min, concurrent requests share one resolve)
+- [x] Mark cached streams in results and sort them first (`[TB⚡] Tordex`, considering the top 3×Max)
 
 ## Phase 7: Hardening and ops
 - [ ] Prometheus metrics finished (TDD §10); example Grafana dashboard JSON
@@ -78,6 +78,29 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
+
+### 2026-12-09: Phase 6 debrid cache checks and play route
+- **Done:**
+  - `store.DebridCacheStates`, `PutDebridCache` and `PruneDebridCache` use the existing `debrid_cache` table (24 h for hits, 6 h for misses), so no migration was needed. Unknown answers are never stored.
+  - `addon.Debrid`:
+    - **Cache checks:** when a stream request uses a debrid config, hashes without a fresh answer are checked in the background with that user's key. Each check covers up to 100 hashes; at most 4 run at once; a hash isn't re-checked for 10 min. The key is held in memory only, never in the database, job queue or logs. While a check runs, the response is cached for 30 s instead of 10 min. Real-Debrid and AllDebrid have no probe, so they are never checked.
+    - **Play route:** `/{cfg}/play/{hash}/{idx}` resolves with the stored file path and size (for idx -1, the largest video file), caches the link for 15 min per key and file (keyed by a hash of key and file), and shares one resolve between concurrent requests. At most 16 resolves run at once. A resolve isn't cancelled when its request goes away. Each success marks the torrent as cached. Failures return 502.
+    - **Streams:** with a debrid config, streams become play URLs with no infoHash or sources. Their names carry `[TB⚡]` when cached and `[TB]` otherwise (RD/AD likewise). Cached streams are sorted first among the top 3×Max, and the list is then cut to Max.
+  - Role `debrid` turns on background checks and a daily prune in the API process.
+- **Tests:** `TestDebridStreamsAndPlay` (integration, fake provider) covers:
+  - marking, ordering and response TTLs;
+  - a stored hit, a stored miss, and an unknown that is never stored;
+  - TTL expiry;
+  - RD making no checks;
+  - the P2P config staying unchanged;
+  - shared and cached resolves;
+  - links kept per key;
+  - the file path and size sent;
+  - 502, 400 and 404 errors.
+
+  A live check with a fake RD key returned play URLs and kept the key out of the logs.
+- **Not verified:** real accounts. No provider keys were used.
+- **Next:** Phase 7.
 
 ### 2026-12-08: Phase 6 Step 1 debrid clients
 - **Done:** `internal/debrid.Client` with per-user Real-Debrid, TorBox and AllDebrid implementations. `CheckCached` is tri-state: RD/AD make no mutating probe and return unknown; TorBox deduplicates and batches 100 hashes, preserving unknown on failed or unrecognized answers. `Resolve` implements each provider's add/select/poll/unlock flow, maps stored path/size to remote file IDs, polls with cancellation and deadlines, validates HTTPS download URLs, rejects reflected keys, and redacts credentials while preserving error causes. API redirects and cookie jars are disabled. TDD §3.2 and its decision log now record these contracts.
