@@ -227,3 +227,32 @@ func TestMagnetHash(t *testing.T) {
 		}
 	}
 }
+
+func TestTextSearchFallback(t *testing.T) {
+	imdbIx := &indexer{movieIMDb: true, tvIMDb: true, tvSeason: true, movieText: true, tvText: true}
+	textIx := &indexer{tvSeason: true, movieText: true, tvText: true} // like TorrentLeech's TV caps
+	noneIx := &indexer{}
+	for _, c := range []struct {
+		ix   *indexer
+		q    Query
+		ok   bool
+		want string
+	}{
+		{imdbIx, Query{IMDbID: "tt1", Title: "Dune", Year: 2021}, true, "imdbid=tt1&t=movie"},
+		{imdbIx, Query{IMDbID: "tt2", Season: 3, Title: "Show"}, true, "imdbid=tt2&season=3&t=tvsearch"},
+		{textIx, Query{IMDbID: "tt1", Title: "Dune", Year: 2021}, true, "q=Dune+2021&t=movie"},
+		{textIx, Query{IMDbID: "tt2", Season: 3, Title: "The Office"}, true, "q=The+Office&season=3&t=tvsearch"},
+		{textIx, Query{IMDbID: "tt2", Season: 3}, false, ""}, // no title: skipped
+		{noneIx, Query{IMDbID: "tt1", Title: "Dune"}, false, ""},
+	} {
+		if got := c.ix.canSearch(c.q); got != c.ok {
+			t.Errorf("canSearch(%+v) = %v", c.q, got)
+			continue
+		}
+		if c.ok {
+			if got := c.ix.params(c.q).Encode(); got != c.want {
+				t.Errorf("params(%+v) = %s, want %s", c.q, got, c.want)
+			}
+		}
+	}
+}

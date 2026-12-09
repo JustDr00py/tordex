@@ -79,6 +79,12 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: Torznab text-search fallback; private indexer finding
+- **Done:** an indexer that can't search by IMDb id but supports `q` is now searched by text: the title plus `season` for series, "Title Year" for films. Titles come from cached metadata. Results are still matched against the IMDb id, so other titles are rejected. Test: `TestTextSearchFallback`.
+- **Finding:** the user's only Prowlarr indexer is TorrentLeech, which is private. It can search films by IMDb id, but TV only by text, which is why series searches said "no usable indexers". More importantly, its results carry no infohash or magnet, only a `.torrent` link, so Tordex skips them. Even with the hash, private torrents can't be streamed over public P2P or found cached on debrid. **Private trackers are no use as a Tordex source.**
+- **Public indexers** fail in Prowlarr with Cloudflare errors (1337x). The usual fix is FlareSolverr as a Prowlarr indexer proxy. I didn't add it: the permission check blocked setting it up and testing it against 1337x. That's the user's decision.
+- **Next:** waiting on the user's choice about public indexers.
+
 ### 2026-12-09: Phase 7 multi-arch, CI, comparison with Torrentio
 - **Done:**
   - `make image-multiarch`: the build stage cross-compiles, so no QEMU is needed. I checked that the manifest has amd64 and arm64 and that the arm64 binary is aarch64.

@@ -163,7 +163,20 @@ func jobHandlers(db *store.Store, queue *jobs.Queue, ms *meta.Service, matcher *
 		}
 		var tzSt torznab.IngestStats
 		if tz != nil {
-			results, err := tz.Search(ctx, torznab.Query{IMDbID: p.IMDbID, Season: season})
+			q := torznab.Query{IMDbID: p.IMDbID, Season: season}
+			// The title lets text-only indexers be searched too (cached
+			// metadata: MatchTitle just loaded it).
+			kind := "movie"
+			if season > 0 {
+				kind = "series"
+			}
+			if t, err := ms.Get(ctx, p.IMDbID, kind); err == nil && t != nil {
+				q.Title = t.Name
+				if season == 0 {
+					q.Year = t.Year
+				}
+			}
+			results, err := tz.Search(ctx, q)
 			switch {
 			case errors.Is(err, torznab.ErrNoIndexers):
 				// Nothing to retry until Prowlarr is fixed; local results stand.

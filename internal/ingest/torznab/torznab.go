@@ -38,6 +38,11 @@ const (
 type Query struct {
 	IMDbID string
 	Season int // >0 = series season search (t=tvsearch); 0 = movie (t=movie)
+	// Title (and Year, for movies) is used for indexers that can't search by
+	// IMDb id but can search by text ("" = skip those indexers). Results are
+	// still matched against IMDbID, so other titles are rejected.
+	Title string
+	Year  int
 }
 
 // Result is one torrent from an indexer.
@@ -82,6 +87,7 @@ type indexer struct {
 	Name string
 	// Search support from t=caps.
 	movieIMDb, tvIMDb, tvSeason bool
+	movieText, tvText           bool // q supported: text-search fallback
 
 	mu        sync.Mutex // serialises requests: the rate limit
 	lastCall  time.Time
@@ -126,7 +132,7 @@ func (c *Client) Search(ctx context.Context, q Query) ([]Result, error) {
 	answers := make(chan answer, len(idx))
 	asked := 0
 	for _, ix := range idx {
-		if (q.Season == 0 && !ix.movieIMDb) || (q.Season > 0 && !ix.tvIMDb) {
+		if !ix.canSearch(q) {
 			continue
 		}
 		asked++
@@ -172,15 +178,7 @@ func (c *Client) searchIndexer(ctx context.Context, ix *indexer, q Query) ([]Res
 	}
 	ix.lastCall = c.now()
 
-	params := url.Values{"imdbid": {q.IMDbID}}
-	if q.Season > 0 {
-		params.Set("t", "tvsearch")
-		if ix.tvSeason {
-			params.Set("season", strconv.Itoa(q.Season))
-		}
-	} else {
-		params.Set("t", "movie")
-	}
+	params := ix.params(q)
 	rctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	res, err := c.torznab(rctx, ix, params)
@@ -344,7 +342,45 @@ func (c *Client) loadCaps(ctx context.Context, ix *indexer) error {
 	ix.movieIMDb = has(m.Available, m.Params, "imdbid")
 	ix.tvIMDb = has(tv.Available, tv.Params, "imdbid")
 	ix.tvSeason = has(tv.Available, tv.Params, "season")
+	ix.movieText = has(m.Available, m.Params, "q")
+	ix.tvText = has(tv.Available, tv.Params, "q")
 	return nil
+}
+
+// canSearch reports whether the indexer can answer q: by IMDb id, or by
+// title when it only supports text search.
+func (ix *indexer) canSearch(q Query) bool {
+	if q.Season > 0 {
+		return ix.tvIMDb || (ix.tvText && q.Title != "")
+	}
+	return ix.movieIMDb || (ix.movieText && q.Title != "")
+}
+
+// params builds the search: by IMDb id when supported, else by text
+// ("Title" + season param for series, "Title Year" for movies).
+func (ix *indexer) params(q Query) url.Values {
+	params := url.Values{}
+	if q.Season > 0 {
+		params.Set("t", "tvsearch")
+		if ix.tvIMDb {
+			params.Set("imdbid", q.IMDbID)
+		} else {
+			params.Set("q", q.Title)
+		}
+		if ix.tvSeason {
+			params.Set("season", strconv.Itoa(q.Season))
+		}
+		return params
+	}
+	params.Set("t", "movie")
+	if ix.movieIMDb {
+		params.Set("imdbid", q.IMDbID)
+	} else if q.Year > 0 {
+		params.Set("q", q.Title+" "+strconv.Itoa(q.Year))
+	} else {
+		params.Set("q", q.Title)
+	}
+	return params
 }
 
 // --- Torznab feed ------------------------------------------------------------------
