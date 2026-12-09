@@ -44,6 +44,17 @@ type apiClient struct {
 	http     *http.Client
 	timeout  time.Duration
 	keyParam string // send the key as this query parameter instead of a Bearer header
+	// allowKeyLink lets download links carry the key (Options.AllowKeyInLink).
+	allowKeyLink bool
+}
+
+// downloadURL checks a provider's download link, refusing one that carries
+// the key unless that is allowed.
+func (c apiClient) downloadURL(raw string) (string, error) {
+	if c.allowKeyLink {
+		return validDownloadURL(raw)
+	}
+	return validDownloadURL(raw, c.apiKey)
 }
 
 type request struct {

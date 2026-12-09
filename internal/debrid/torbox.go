@@ -30,6 +30,12 @@ type tbEnvelope struct {
 func (t *torBox) call(ctx context.Context, r request, out any) error {
 	var envelope tbEnvelope
 	if err := t.api.do(ctx, r, &envelope); err != nil {
+		// Errors often come with a 4xx status and the envelope as the body:
+		// keep its error code (e.g. DIFF_ISSUE) and detail.
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Code == "" && json.Unmarshal([]byte(apiErr.Message), &envelope) == nil && envelope.Error != "" {
+			apiErr.Code, apiErr.Message = envelope.Error, envelope.Detail
+		}
 		return err
 	}
 	if !envelope.Success {
@@ -129,17 +135,28 @@ func (t *torBox) Resolve(ctx context.Context, req ResolveRequest) (string, error
 		return "", err
 	}
 	var created struct {
-		ID int64 `json:"torrent_id"`
+		ID       int64           `json:"torrent_id"`
+		QueuedID json.RawMessage `json:"queued_id"`
 	}
-	if err := t.call(ctx, request{method: http.MethodPost, operation: "create torrent", path: "/torrents/createtorrent",
-		body: &body, contentType: mw.FormDataContentType()}, &created); err != nil {
+	err := t.call(ctx, request{method: http.MethodPost, operation: "create torrent", path: "/torrents/createtorrent",
+		body: &body, contentType: mw.FormDataContentType()}, &created)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Code == "DIFF_ISSUE" && strings.Contains(strings.ToLower(apiErr.Message), "already") {
+		// "Download already queued": it is in the account from an earlier
+		// play or probe. Use that torrent.
+		created.ID, err = t.findTorrent(ctx, req.InfoHash)
+	}
+	if err != nil {
 		return "", err
 	}
 	if created.ID == 0 {
+		if q := strings.TrimSpace(string(created.QueuedID)); q != "" && q != "null" {
+			return "", ErrQueued
+		}
 		return "", fmt.Errorf("torbox create torrent: missing torrent id")
 	}
 	var fileID string
-	err := poll(ctx, t.options.PollInterval, func(ctx context.Context) (bool, error) {
+	err = poll(ctx, t.options.PollInterval, func(ctx context.Context) (bool, error) {
 		var info struct {
 			DownloadState    string `json:"download_state"`
 			DownloadFinished bool   `json:"download_finished"`
@@ -186,5 +203,30 @@ func (t *torBox) Resolve(ctx context.Context, req ResolveRequest) (string, error
 	}}, &download); err != nil {
 		return "", err
 	}
-	return validDownloadURL(download, t.api.apiKey)
+	return t.api.downloadURL(download)
+}
+
+// ErrQueued means the provider accepted the torrent but only queued it:
+// the account is at its active-download limit (or in a cooldown), so it
+// won't start until another download finishes.
+var ErrQueued = errors.New("torrent queued by the debrid service: the account's active-download limit is reached")
+
+// findTorrent looks for a torrent already in the account by infohash. A
+// torrent still waiting in TorBox's queue isn't listed there, which is
+// reported as ErrQueued.
+func (t *torBox) findTorrent(ctx context.Context, h store.InfoHash) (int64, error) {
+	var list []struct {
+		ID   int64  `json:"id"`
+		Hash string `json:"hash"`
+	}
+	if err := t.call(ctx, request{operation: "list torrents", path: "/torrents/mylist",
+		query: url.Values{"bypass_cache": {"true"}}}, &list); err != nil {
+		return 0, err
+	}
+	for _, e := range list {
+		if strings.EqualFold(e.Hash, h.String()) && e.ID != 0 {
+			return e.ID, nil
+		}
+	}
+	return 0, ErrQueued
 }

@@ -112,7 +112,7 @@ func (r *realDebrid) Resolve(ctx context.Context, req ResolveRequest) (string, e
 					form: url.Values{"link": {info.Links[i]}}}, &unlocked); err != nil {
 					return false, err
 				}
-				download, err = validDownloadURL(unlocked.Download, r.api.apiKey)
+				download, err = r.api.downloadURL(unlocked.Download)
 				return err == nil, err
 			}
 		}

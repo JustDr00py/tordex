@@ -16,6 +16,10 @@
 - createtorrent: `POST /torrents/createtorrent`, multipart `magnet`, returns `data.torrent_id`.
 - mylist: `GET /torrents/mylist?id=` returns one torrent. Its file fields are unverified.
 - requestdl: `GET /torrents/requestdl?token=<key>&torrent_id=&file_id=`, with optional `redirect=true` for a permalink. The response field is unverified (probably `data`).
+- **requestdl links contain the key** (seen live, and the authentication guide warns "A URL with `token=` contains your key"). Tordex refuses them unless `TORDEX_DEBRID_ALLOW_KEY_LINKS=true`.
+- **Rate limits** (api-docs.torbox.app/docs/rate-limits, per API token): 300/min in general; createtorrent is 300/min and **60 uncached torrents per hour**. Over the limit: 429 `RATE_LIMIT_EXCEEDED` with `Retry-After`.
+- **Errors with a 4xx status still carry the envelope.** A torrent already in the account gives 400 `DIFF_ISSUE` "Download already queued." (seen live, undocumented); Tordex then finds it in `mylist` (no `id` returns the whole list) by hash.
+- **Queued replies:** createtorrent can answer with `queued_id` and no `torrent_id` when the account is at its active-download limit or in a cooldown (seen live; Blockbustr's client handles the same). Tordex reports it as queued (HTTP 503).
 
 ## AllDebrid
 - Base URLs `https://api.alldebrid.com/v4` and `/v4.1`. Auth is Bearer; no `agent` param needed since 2025-01-15.

@@ -156,3 +156,62 @@ func TestTorBoxHTTPErrorRedactsKey(t *testing.T) {
 func errorsAs(err error, target any) bool {
 	return errors.As(err, target)
 }
+
+func TestTorBoxResolveReusesTorrentAlreadyInAccount(t *testing.T) {
+	const key = "TB_SECRET"
+	h := testHash(t, 6)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/api/torrents/createtorrent":
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"success":false,"error":"DIFF_ISSUE","detail":"Download already queued.","data":null}`)
+		case "/v1/api/torrents/mylist":
+			if id := r.URL.Query().Get("id"); id == "" {
+				fmt.Fprintf(w, `{"success":true,"data":[{"id":3,"hash":"%s"},{"id":42,"hash":%q}]}`, testHash(t, 7), strings.ToUpper(h.String()))
+				return
+			} else if id != "42" {
+				t.Errorf("info for id %s", id)
+			}
+			fmt.Fprint(w, `{"success":true,"data":{"id":42,"download_finished":true,"download_present":true,"files":[{"id":1,"name":"m.mkv","path":"M/m.mkv","size":5}]}}`)
+		case "/v1/api/torrents/requestdl":
+			if r.URL.Query().Get("torrent_id") != "42" {
+				t.Errorf("requestdl %s", r.URL.Query().Get("torrent_id"))
+			}
+			fmt.Fprintf(w, `{"success":true,"data":"https://cdn.example/dl?token=%s"}`, key)
+		}
+	}))
+	defer srv.Close()
+	// TorBox's links carry the key: refused by default, accepted when allowed.
+	strict, _ := New(TorBox, key, testOptions(srv.URL+"/v1/api"))
+	if _, err := strict.Resolve(context.Background(), ResolveRequest{InfoHash: h, FileIdx: -1}); err == nil || !strings.Contains(err.Error(), "reflects the API key") {
+		t.Fatalf("strict: %v", err)
+	}
+	opts := testOptions(srv.URL + "/v1/api")
+	opts.AllowKeyInLink = true
+	lax, _ := New(TorBox, key, opts)
+	link, err := lax.Resolve(context.Background(), ResolveRequest{InfoHash: h, FileIdx: -1})
+	if err != nil || link != "https://cdn.example/dl?token="+key {
+		t.Fatalf("link %q, err %v", link, err)
+	}
+}
+
+func TestTorBoxResolveQueued(t *testing.T) {
+	for name, create := range map[string]string{
+		"queued_id":   `{"success":true,"data":{"queued_id":77,"hash":"x"}}`,
+		"not in list": `{"success":false,"error":"DIFF_ISSUE","detail":"Download already queued."}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/api/torrents/createtorrent":
+				fmt.Fprint(w, create)
+			case "/v1/api/torrents/mylist":
+				fmt.Fprint(w, `{"success":true,"data":[]}`)
+			}
+		}))
+		c, _ := New(TorBox, "k", testOptions(srv.URL+"/v1/api"))
+		if _, err := c.Resolve(context.Background(), ResolveRequest{InfoHash: testHash(t, 8), FileIdx: -1}); !errors.Is(err, ErrQueued) {
+			t.Errorf("%s: err %v", name, err)
+		}
+		srv.Close()
+	}
+}

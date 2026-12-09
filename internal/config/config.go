@@ -58,11 +58,14 @@ type Config struct {
 	DHTQueryRate           int  // sample_infohashes queries per second
 	DHTMetadataConcurrency int
 
-	Trackers      []string
-	TMDBAPIKey    string
-	WaitForMiss   time.Duration
-	AddonPassword string
-	LogLevel      slog.Level
+	Trackers    []string
+	TMDBAPIKey  string
+	WaitForMiss time.Duration
+	// DebridAllowKeyLinks lets play redirects carry the debrid key (TorBox
+	// links do). Only for clients that don't pass links on, like Blockbustr.
+	DebridAllowKeyLinks bool
+	AddonPassword       string
+	LogLevel            slog.Level
 }
 
 // Has reports whether the process should run the given role.
@@ -92,6 +95,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("trackers", len(c.Trackers)),
 		slog.Bool("tmdb", c.TMDBAPIKey != ""),
 		slog.String("wait_for_miss", c.WaitForMiss.String()),
+		slog.Bool("debrid_allow_key_links", c.DebridAllowKeyLinks),
 		slog.Bool("addon_password", c.AddonPassword != ""),
 		slog.String("log_level", c.LogLevel.String()),
 	)
@@ -139,6 +143,7 @@ func Load(getenv func(string) string) (*Config, error) {
 
 	waitMS := l.integer("TORDEX_WAIT_FOR_MISS_MS", 0, 0, int(MaxWaitForMiss/time.Millisecond))
 	c.WaitForMiss = time.Duration(waitMS) * time.Millisecond
+	c.DebridAllowKeyLinks = l.boolean("TORDEX_DEBRID_ALLOW_KEY_LINKS", false)
 
 	if err := c.LogLevel.UnmarshalText([]byte(l.str("TORDEX_LOG_LEVEL", "info"))); err != nil {
 		l.fail("TORDEX_LOG_LEVEL must be one of debug, info, warn, error")

@@ -183,7 +183,7 @@ func (a *allDebrid) Resolve(ctx context.Context, req ResolveRequest) (string, er
 		return "", err
 	}
 	if unlocked.Link != "" {
-		return validDownloadURL(unlocked.Link, a.api.apiKey)
+		return a.api.downloadURL(unlocked.Link)
 	}
 	if unlocked.Delayed == 0 {
 		return "", fmt.Errorf("alldebrid unlock returned neither link nor delayed id")
@@ -218,7 +218,7 @@ func (a *allDebrid) waitDelayed(ctx context.Context, id string) (string, error) 
 			return false, nil
 		case 2:
 			var err error
-			download, err = validDownloadURL(data.Link, a.api.apiKey)
+			download, err = a.api.downloadURL(data.Link)
 			return err == nil, err
 		case 3:
 			return false, fmt.Errorf("alldebrid delayed link failed")

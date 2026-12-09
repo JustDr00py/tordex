@@ -15,6 +15,7 @@ import (
 
 	"github.com/tordex/tordex/internal/addon"
 	"github.com/tordex/tordex/internal/config"
+	"github.com/tordex/tordex/internal/debrid"
 	dhtcrawl "github.com/tordex/tordex/internal/ingest/dht"
 	"github.com/tordex/tordex/internal/ingest/dmm"
 	"github.com/tordex/tordex/internal/ingest/torznab"
@@ -173,7 +174,8 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 		// Debrid keys live only in users' addon URLs, so cache checks run in
 		// the API process, started by stream requests (role "debrid").
 		addonMetrics := addon.NewMetrics(reg)
-		deb := &addon.Debrid{Store: db, Log: log, Checks: cfg.Has(config.RoleDebrid), Metrics: addonMetrics}
+		deb := &addon.Debrid{Store: db, Log: log, Checks: cfg.Has(config.RoleDebrid), Metrics: addonMetrics,
+			Options: debrid.Options{AllowKeyInLink: cfg.DebridAllowKeyLinks}}
 		if deb.Checks {
 			workers.Go(func() { deb.PruneLoop(ctx) })
 		}

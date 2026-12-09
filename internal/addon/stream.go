@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tordex/tordex/internal/debrid"
 	"github.com/tordex/tordex/internal/jobs"
 	"github.com/tordex/tordex/internal/meta"
 	"github.com/tordex/tordex/internal/rank"
@@ -543,7 +544,16 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request, cfg Config) {
 			s.Log.Warn("debrid resolve failed", "provider", cfg.Debrid, "infohash", h.String(), "err", err)
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "debrid could not resolve this file"}, 0)
+		var limited *RateLimitedError
+		switch {
+		case errors.As(err, &limited):
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(time.Until(limited.Until).Seconds()+0.5))))
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "debrid service rate limit reached; try again later"}, 0)
+		case errors.Is(err, debrid.ErrQueued):
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "queued by the debrid service: active-download limit reached"}, 0)
+		default:
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "debrid could not resolve this file"}, 0)
+		}
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

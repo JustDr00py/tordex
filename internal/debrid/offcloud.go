@@ -149,7 +149,7 @@ func (o *offcloud) Resolve(ctx context.Context, req ResolveRequest) (string, err
 	if err != nil {
 		return "", fmt.Errorf("offcloud select file: %w", err)
 	}
-	return validDownloadURL(target.Link, o.api.apiKey)
+	return o.api.downloadURL(target.Link)
 }
 
 // status reads one request; live answers are {"status": {…}}, and a bare

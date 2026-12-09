@@ -54,6 +54,10 @@ type Options struct {
 	RequestTimeout time.Duration
 	ResolveTimeout time.Duration
 	PollInterval   time.Duration
+	// AllowKeyInLink accepts download links that carry the API key (TorBox's
+	// requestdl links do). Only safe when whoever opens the play URL keeps
+	// the link to itself, e.g. a server like Blockbustr that proxies it.
+	AllowKeyInLink bool
 }
 
 const (
@@ -104,7 +108,7 @@ func New(provider Provider, apiKey string, opts Options) (Client, error) {
 			opts.PollInterval = 5 * time.Second
 		}
 	}
-	api := apiClient{provider: provider, baseURL: opts.BaseURL, apiKey: apiKey, http: opts.HTTP, timeout: opts.RequestTimeout}
+	api := apiClient{provider: provider, baseURL: opts.BaseURL, apiKey: apiKey, http: opts.HTTP, timeout: opts.RequestTimeout, allowKeyLink: opts.AllowKeyInLink}
 	switch provider {
 	case RealDebrid:
 		return &realDebrid{api: api, options: opts}, nil

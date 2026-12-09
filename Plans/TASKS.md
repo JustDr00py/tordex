@@ -79,6 +79,18 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: TorBox playback fixes (Blockbustr report)
+- **What failed:** play links failed with TorBox, in four ways.
+  - **Already in the account:** TorBox answered "Download already queued" (400 `DIFF_ISSUE`) for torrents added by earlier attempts.
+  - **Queued:** a `queued_id` reply was read as "missing torrent id".
+  - **Key in the link:** TorBox links contain the API key, so Tordex refused them.
+  - **Rate limit:** 429s from TorBox's limit of 60 uncached adds per hour, hit because Blockbustr tests several versions per play and each test added a torrent.
+- **Done:**
+  - Read TorBox's error envelope from 4xx bodies too. On `DIFF_ISSUE` "already", find the torrent in `mylist` by hash and continue. A `queued_id` reply, or a torrent that isn't listed, gives `debrid.ErrQueued` (play answers 503).
+  - **Backoff:** after a 429, `addon.Debrid` stops sending that account's resolves until `Retry-After` (default 1 min, max 1 h) has passed, and play answers 503 with `Retry-After`. A wait of 10 s or less is waited out and retried once. Accounts are keyed by a hash of provider and key.
+  - **New setting:** `TORDEX_DEBRID_ALLOW_KEY_LINKS` (default false; the user set true, since Blockbustr never passes links on). It is passed as `debrid.Options.AllowKeyInLink`.
+- **Tests:** TorBox reuse of an existing torrent, both queued forms, key links refused by default and allowed with the option; addon backoff (long wait blocks the account, not other accounts; short wait is retried once).
+
 ### 2026-12-09: Offcloud debrid support
 - **Done:** `internal/debrid` Offcloud client.
   - **Cache check:** `POST /cache`, so streams get `[OC⚡]` and background checks like TorBox.

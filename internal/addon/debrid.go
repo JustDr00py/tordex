@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -50,6 +51,8 @@ type Debrid struct {
 	Checks bool
 	// NewClient builds a provider client (debrid.New; tests replace it).
 	NewClient func(provider, key string) (debrid.Client, error)
+	// Options are passed to debrid.New when NewClient is unset.
+	Options debrid.Options
 
 	once     sync.Once
 	checks   chan struct{}
@@ -59,6 +62,7 @@ type Debrid struct {
 	recent   map[string]time.Time // provider/hash → last check started
 	links    map[string]linkEntry // hashed key+file → resolved link
 	resolveQ map[string]*resolveCall
+	limited  map[string]time.Time // hashed provider+key → no adds until
 }
 
 type linkEntry struct {
@@ -79,8 +83,10 @@ func (d *Debrid) init() {
 		d.recent = map[string]time.Time{}
 		d.links = map[string]linkEntry{}
 		d.resolveQ = map[string]*resolveCall{}
+		d.limited = map[string]time.Time{}
 		if d.NewClient == nil {
-			d.NewClient = func(p, k string) (debrid.Client, error) { return debrid.New(debrid.Provider(p), k, debrid.Options{}) }
+			opts := d.Options
+			d.NewClient = func(p, k string) (debrid.Client, error) { return debrid.New(debrid.Provider(p), k, opts) }
 		}
 	})
 }
@@ -179,6 +185,33 @@ func (d *Debrid) check(provider, key string, hashes []store.InfoHash) {
 // ErrBusy means too many resolves are running.
 var ErrBusy = errors.New("too many debrid resolves running")
 
+// RateLimitedError means the debrid service rate-limited this account, so
+// resolves are refused until Until without calling it again.
+type RateLimitedError struct{ Until time.Time }
+
+func (e *RateLimitedError) Error() string {
+	return "debrid service rate-limited this account until " + e.Until.UTC().Format(time.RFC3339)
+}
+
+const (
+	rateLimitDefault  = time.Minute // when the 429 gives no Retry-After
+	rateLimitMax      = time.Hour
+	rateLimitRetryMax = 10 * time.Second // wait this long, at most, to retry once
+)
+
+// rateLimitWait reports whether err is a 429 and how long to wait.
+func rateLimitWait(err error) (time.Duration, bool) {
+	var apiErr *debrid.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusTooManyRequests {
+		return 0, false
+	}
+	wait := apiErr.RetryAfter
+	if wait <= 0 {
+		wait = rateLimitDefault
+	}
+	return min(wait, rateLimitMax), true
+}
+
 // Resolve returns a playable link for one file, cached per user key and
 // file; concurrent requests for the same key and file share one resolve.
 func (d *Debrid) Resolve(ctx context.Context, provider, key string, req debrid.ResolveRequest) (string, error) {
@@ -237,12 +270,34 @@ func (d *Debrid) runResolve(lk string, call *resolveCall, provider, key string, 
 		d.Metrics.resolve(provider, "busy")
 		return
 	}
+	acct := accountID(provider, key)
+	d.mu.Lock()
+	until := d.limited[acct]
+	d.mu.Unlock()
+	if time.Now().Before(until) {
+		call.err = &RateLimitedError{Until: until}
+		d.Metrics.resolve(provider, "rate_limited")
+		return
+	}
 	c, err := d.NewClient(provider, key)
 	if err != nil {
 		call.err = err
 		return
 	}
 	call.url, call.err = c.Resolve(context.Background(), req)
+	if wait, ok := rateLimitWait(call.err); ok && wait <= rateLimitRetryMax {
+		time.Sleep(wait)
+		call.url, call.err = c.Resolve(context.Background(), req)
+	}
+	if wait, ok := rateLimitWait(call.err); ok {
+		until := time.Now().Add(wait)
+		d.mu.Lock()
+		d.limited[acct] = until
+		d.mu.Unlock()
+		call.err = &RateLimitedError{Until: until}
+		d.Metrics.resolve(provider, "rate_limited")
+		return
+	}
 	d.Metrics.resolve(provider, okOr(call.err, "error"))
 	if call.err == nil {
 		// It is in the user's account now, so it is cached there.
@@ -298,4 +353,10 @@ func (d *Debrid) PruneLoop(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// accountID keys per-account state without keeping the key itself.
+func accountID(provider, key string) string {
+	sum := sha256.Sum256([]byte(provider + "\x00" + key))
+	return hex.EncodeToString(sum[:])
 }
