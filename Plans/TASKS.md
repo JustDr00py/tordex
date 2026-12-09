@@ -79,6 +79,13 @@ How to use: work top to bottom within the current phase. `[ ]` todo · `[~]` in 
 ## Session log
 Newest first. Format: `### YYYY-MM-DD: short title`, then Done / In progress / Next / Blockers.
 
+### 2026-12-09: Release script
+- **Done:** `scripts/release.sh`.
+  - **Checks:** must be on main, clean, and in step with origin.
+  - **Steps:** works out the next version from the last `vX.Y.Z` tag; runs `make lint test`; builds a multi-arch image (buildx or a podman manifest); pushes `ghcr.io/justdr00py/tordex:<version>` and `:latest`; then makes an annotated tag with the commit list and pushes it. The image goes first, so a tag never points at a missing image.
+  - **Options:** `--dry-run` (build only) and `--skip-tests`.
+- **Compose:** the image name is now `${TORDEX_IMAGE:-localhost/tordex}`, so a server can pull a release instead of building.
+
 ### 2026-12-09: Cloudflare Tunnel profile
 - **Done:** a `cloudflared` service under compose profile `tunnel`. It takes its token from `CLOUDFLARE_TUNNEL_TOKEN` and runs read-only with all capabilities dropped. The README's HTTPS section now gives steps; `.env.example` has the token (commented out).
 - **Metrics:** `/metrics` now answers 404 to requests that came through a proxy (`Cf-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`, `Forwarded`), so a tunnel straight to `tordex:7000` doesn't make metrics public. Caddy already blocked them. Checked live: 200 when called directly, 404 with a proxy header.

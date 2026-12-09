@@ -15,6 +15,19 @@ curl http://127.0.0.1:7000/healthz
 curl http://127.0.0.1:7000/readyz
 ```
 
+## Releases
+
+`scripts/release.sh patch|minor|major|vX.Y.Z` runs lint and tests, builds a multi-arch image (amd64 and arm64), pushes it to `ghcr.io/justdr00py/tordex` as `:<version>` and `:latest`, then tags the commit and pushes the tag. `--dry-run` only tests and builds. Log in to the registry first with a token that has `write:packages` (`podman login ghcr.io`).
+
+To run a release on a server, set this in `.env`:
+
+```sh
+TORDEX_IMAGE=ghcr.io/justdr00py/tordex
+TORDEX_VERSION=v0.1.0
+```
+
+then `docker compose pull tordex && docker compose up -d`. The package is private while the repo is, so the server also needs `docker login ghcr.io` with a `read:packages` token.
+
 ## HTTPS
 
 Stremio only installs addons over HTTPS (except on localhost). There are two options.

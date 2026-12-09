@@ -36,7 +36,7 @@ services:
       context: .
       args:
         VERSION: ${TORDEX_VERSION:-dev}
-    image: localhost/tordex:${TORDEX_VERSION:-dev}
+    image: ${TORDEX_IMAGE:-localhost/tordex}:${TORDEX_VERSION:-dev}
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,7 +87,7 @@ services:
   # container's torrent client.
   tordex-dht:
     profiles: ["dht"]
-    image: localhost/tordex:${TORDEX_VERSION:-dev}
+    image: ${TORDEX_IMAGE:-localhost/tordex}:${TORDEX_VERSION:-dev}
     depends_on:
       postgres:
         condition: service_healthy
